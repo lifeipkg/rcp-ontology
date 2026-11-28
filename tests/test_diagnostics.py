@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -424,7 +425,9 @@ def test_same_violations_have_identical_historical_and_current_findings(tmp_path
     assert "    rcp:port 8085 ;\n" in text
     services.write_text(text.replace("    rcp:port 8085 ;\n", "", 1), encoding="utf-8")
 
-    historical_root = _extract_repo_at(ROOT, "origin/main")
+    # PR CI 的浅检出没有 origin/main；merge commit 的 first parent 就是 base main。
+    baseline_ref = "HEAD^1" if os.getenv("GITHUB_EVENT_NAME") == "pull_request" else "origin/main"
+    historical_root = _extract_repo_at(ROOT, baseline_ref)
     try:
         before = {
             f.code: (f.level, f.message)
