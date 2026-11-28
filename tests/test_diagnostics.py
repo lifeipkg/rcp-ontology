@@ -425,8 +425,19 @@ def test_same_violations_have_identical_historical_and_current_findings(tmp_path
     assert "    rcp:port 8085 ;\n" in text
     services.write_text(text.replace("    rcp:port 8085 ;\n", "", 1), encoding="utf-8")
 
-    # PR CI 的浅检出没有 origin/main；merge commit 的 first parent 就是 base main。
-    baseline_ref = "HEAD^1" if os.getenv("GITHUB_EVENT_NAME") == "pull_request" else "origin/main"
+    # PR CI 的浅检出没有 origin/main；显式浅取 base main，本地沿用已有远程跟踪引用。
+    baseline_ref = "origin/main"
+    if os.getenv("GITHUB_EVENT_NAME") == "pull_request":
+        fetched = subprocess.run(
+            ["git", "-C", str(ROOT), "fetch", "--depth=1", "origin", "main"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        if fetched.returncode != 0:
+            raise RuntimeError(f"CI 基线 main 不可读: {fetched.stderr.strip()}")
+        baseline_ref = "FETCH_HEAD"
     historical_root = _extract_repo_at(ROOT, baseline_ref)
     try:
         before = {
