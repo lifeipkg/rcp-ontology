@@ -31,9 +31,9 @@ def _parse(body: str):
 
 def _redline(extra: str = "") -> str:
     return (
-        'rcp:RL-001 a rcp:Redline ;\n'
+        "rcp:RL-001 a rcp:Redline ;\n"
         '    rcp:redlineId "RL-001" ; rcp:slug "x" ; rdfs:label "x" ;\n'
-        f'    {extra} .\n'
+        f"    {extra} .\n"
     )
 
 
@@ -75,7 +75,7 @@ def test_exceptions_point_at_declared_redline():
 
 def test_spec_without_type_is_rejected():
     with pytest.raises(PolicyError) as exc:
-        _parse(_redline("rcp:spec [ rcp:match \"x\" ]"))
+        _parse(_redline('rcp:spec [ rcp:match "x" ]'))
     assert "类型声明" in str(exc.value)
 
 
@@ -97,7 +97,7 @@ def test_duplicate_redline_id_is_rejected():
 def test_exception_for_unknown_redline_is_rejected():
     """例外指向不存在的红线，等于登记了一个不存在的豁免，必须失败。"""
     body = _redline('rcp:spec [ a rcp:RegistryAssert ; rcp:via "x" ]') + (
-        'rcp:exc a rcp:Exception ; rcp:redline rcp:RL-999 .\n'
+        "rcp:exc a rcp:Exception ; rcp:redline rcp:RL-999 .\n"
     )
     with pytest.raises(PolicyError) as exc:
         _parse(body)

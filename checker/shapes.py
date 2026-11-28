@@ -23,35 +23,36 @@ from typing import Any
 
 from rdflib import BNode, Graph, Literal
 from rdflib.namespace import RDF, SH, XSD
+from rdflib.term import Node
 
 from .exporter import kind_class
 from .namespaces import RCP
 
 
-def _rdf_list(g: Graph, items: list) -> object:
+def _rdf_list(g: Graph, items: list[Node]) -> Node:
     """构建一个 RDF 列表（rdf:List），用于 sh:or 的分支集合。"""
     if not items:
         return RDF.nil
     head = BNode()
-    cur = head
+    cur: Node = head
     for i, item in enumerate(items):
         g.add((cur, RDF.first, item))
-        rest = BNode() if i < len(items) - 1 else RDF.nil
+        rest: Node = BNode() if i < len(items) - 1 else RDF.nil
         g.add((cur, RDF.rest, rest))
         cur = rest
     return head
 
 
-def _add_class_or(g: Graph, prop: object, classes: list[object]) -> None:
+def _add_class_or(g: Graph, prop: Node, classes: list[Node]) -> None:
     """给 property shape 加「值节点必须是这些类之一」约束。
 
-   单个类直接用 sh:class；多个类必须用 sh:or——因为 pyshacl 对同一 shape 上的
-   多个 sh:class 按「同时满足（AND）」处理，而非 SHACL 的并集语义，会误报。
+    单个类直接用 sh:class；多个类必须用 sh:or——因为 pyshacl 对同一 shape 上的
+    多个 sh:class 按「同时满足（AND）」处理，而非 SHACL 的并集语义，会误报。
     """
     if len(classes) == 1:
         g.add((prop, SH["class"], classes[0]))
         return
-    branches = []
+    branches: list[Node] = []
     for cls in classes:
         branch = BNode()
         g.add((branch, SH["class"], cls))

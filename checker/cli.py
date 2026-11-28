@@ -24,12 +24,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
 from pathlib import Path
+from typing import Any
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -45,6 +47,7 @@ from checker.loader import (  # noqa: E402
     load_registry,
     load_relations,
 )
+from checker.namespaces import RCP  # noqa: E402
 from checker.relations import iter_edges, service_relations  # noqa: E402
 
 LEVEL_ORDER = {"error": 0, "warn": 1, "info": 2}
@@ -96,6 +99,8 @@ def _extract_repo_at(repo: Path, ref: str) -> Path:
         ["git", "-C", str(repo), "archive", "--output", str(archive), ref],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     if result.returncode != 0:
         shutil.rmtree(tmpdir, ignore_errors=True)
@@ -125,13 +130,17 @@ def _run_historical_check(checker_dir: Path, ontology_dir: Path) -> list[Finding
             break
     else:
         raise RuntimeError(
-            f"历史检查器（{checker_dir.name}）里没有 cli.py，"
-            f"既不是 checker/ 也不是 rcp_ontology/"
+            f"历史检查器（{checker_dir.name}）里没有 cli.py，既不是 checker/ 也不是 rcp_ontology/"
         )
     result = subprocess.run(
         [sys.executable, str(cli), "check", "--ontology", str(ontology_dir), "--json"],
         capture_output=True,
         text=True,
+        # 子进程固定输出 UTF-8；text=True 默认按系统 locale 解码，Windows 的 GBK
+        # 会在遇到中文时让读取线程崩溃并把 stdout 置为 None。
+        encoding="utf-8",
+        errors="replace",
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
     )
     if result.returncode not in (0, 1):
         raise RuntimeError(
@@ -156,11 +165,7 @@ def _run_historical_check(checker_dir: Path, ontology_dir: Path) -> list[Finding
 
 def _decl_entropy(findings: list) -> list:
     """架构熵只比声明层、可判定的 error/warn；跨仓结论与跳过说明不参与漂移。"""
-    return [
-        f
-        for f in findings
-        if f.scope == SCOPE_DECLARATION and f.level in {"error", "warn"}
-    ]
+    return [f for f in findings if f.scope == SCOPE_DECLARATION and f.level in {"error", "warn"}]
 
 
 def _fmt_drift_line(tag: str, entry: tuple[str, str, str]) -> str:
@@ -213,20 +218,16 @@ def cmd_check(args: argparse.Namespace) -> int:
                 baseline_findings = _run_historical_check(checker_dir, baseline_dir)
             else:
                 baseline_findings = check_declarations(baseline_dir, contracts, workspace)
-            drift = diff_findings(
-                _decl_entropy(baseline_findings), _decl_entropy(findings)
-            )
+            drift = diff_findings(_decl_entropy(baseline_findings), _decl_entropy(findings))
         except (LoadError, RuntimeError) as exc:
-            print(
-                f"[rcp-ontology] 基线声明不可用，跳过漂移对比: {exc}", file=sys.stderr
-            )
+            print(f"[rcp-ontology] 基线声明不可用，跳过漂移对比: {exc}", file=sys.stderr)
         finally:
             shutil.rmtree(baseline_dir, ignore_errors=True)
             if checker_dir:
                 shutil.rmtree(checker_dir, ignore_errors=True)
 
     if args.json:
-        payload = {
+        payload: dict[str, Any] = {
             "ontology": str(ontology),
             "contracts": str(contracts) if contracts else None,
             "workspace": str(workspace),
@@ -242,11 +243,9 @@ def cmd_check(args: argparse.Namespace) -> int:
                 "scope": SCOPE_DECLARATION,
                 "added_count": len(drift["added"]),
                 "removed_count": len(drift["removed"]),
-                "added": [
-                    {"level": l, "code": c, "message": m} for l, c, m in drift["added"]
-                ],
+                "added": [{"level": lvl, "code": c, "message": m} for lvl, c, m in drift["added"]],
                 "removed": [
-                    {"level": l, "code": c, "message": m} for l, c, m in drift["removed"]
+                    {"level": lvl, "code": c, "message": m} for lvl, c, m in drift["removed"]
                 ],
             }
         print(json.dumps(payload, ensure_ascii=False, indent=2))
@@ -264,10 +263,7 @@ def cmd_check(args: argparse.Namespace) -> int:
             if args.checker_ref:
                 label += f"，历史规则 {args.checker_ref}"
             print(f"\n架构熵基线对比（{label}，声明层 error/warn）：")
-            print(
-                f"  新增 +{len(added)} 条 / 消失 -{len(removed)} 条，"
-                f"净漂移 {net:+d} 条"
-            )
+            print(f"  新增 +{len(added)} 条 / 消失 -{len(removed)} 条，净漂移 {net:+d} 条")
             for entry in added:
                 print(_fmt_drift_line("新增", entry))
             for entry in removed:
@@ -276,7 +272,7 @@ def cmd_check(args: argparse.Namespace) -> int:
     if errors:
         return 1
     if args.require_workspace:
-        blocked = [f for f in infos if f.code in {"S001", "S003", "S004"}]
+        blocked = [f for f in infos if f.code in {"S001", "S004"}]
         if blocked:
             print(
                 "[rcp-ontology] --require-workspace：存在未执行的跨仓/跨源判定，视为失败",
@@ -300,16 +296,20 @@ def cmd_render(args: argparse.Namespace) -> int:
     stack = registry.get("baseline_stack") or {}
     stack_text = " / ".join(f"{k} {v}" for k, v in stack.items()) or "未声明"
 
-    lines = ["# 平台服务目录（由 rcp-ontology 渲染，勿手改）",
-             "#",
-             "# 真源：rcp-ontology/ontology/abox/services.ttl（服务/库/边）、"
-             "abox/platform.ttl（基座版本钉）。",
-             "# 改登记请改 TTL 后重跑 checker/cli.py render；本文件不是声明真源。",
-             "",
-             f"基座版本：{stack_text}", "",
-             "## 服务", "",
-             "| 服务 | 种类 | 端口 | 对外 | 能力 | 关系 |",
-             "|---|---|---|---|---|---|"]
+    lines = [
+        "# 平台服务目录（由 rcp-ontology 渲染，勿手改）",
+        "#",
+        "# 真源：rcp-ontology/ontology/abox/services.ttl（服务/库/边）、"
+        "abox/platform.ttl（基座版本钉）。",
+        "# 改登记请改 TTL 后重跑 checker/cli.py render；本文件不是声明真源。",
+        "",
+        f"基座版本：{stack_text}",
+        "",
+        "## 服务",
+        "",
+        "| 服务 | 种类 | 端口 | 对外 | 能力 | 关系 |",
+        "|---|---|---|---|---|---|",
+    ]
     for service in registry.get("services", []):
         caps = "、".join(cap_zh.get(c, c) for c in service.get("capabilities") or []) or "—"
         edges = [
@@ -357,20 +357,27 @@ def cmd_impact(args: argparse.Namespace) -> int:
     edges = {
         rel: targets
         for rel, targets in service_relations(services[name]).items()
-        if relations is None or relations.get("relations", {}).get(rel, {}).get("graph") == args.graph
+        if relations is None
+        or relations.get("relations", {}).get(rel, {}).get("graph") == args.graph
     }
 
     if args.json:
-        print(json.dumps({
-            "service": name,
-            "kind": services[name].get("kind"),
-            "owner": services[name].get("owner"),
-            "graph": args.graph,
-            "relations": edges,
-            "depends_on": sorted(upstream),
-            "depended_by": sorted(downstream),
-            "impact_count": len(downstream),
-        }, ensure_ascii=False, indent=2))
+        print(
+            json.dumps(
+                {
+                    "service": name,
+                    "kind": services[name].get("kind"),
+                    "owner": services[name].get("owner"),
+                    "graph": args.graph,
+                    "relations": edges,
+                    "depends_on": sorted(upstream),
+                    "depended_by": sorted(downstream),
+                    "impact_count": len(downstream),
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
         return 0
 
     print(f"服务 {name}（kind={services[name].get('kind')}，owner={services[name].get('owner')}）")
@@ -379,8 +386,10 @@ def cmd_impact(args: argparse.Namespace) -> int:
     print(f"  出边明细     : {detail}")
     print(f"  间接依赖闭包 : {', '.join(sorted(upstream)) or '无'}")
     print(f"  被谁依赖     : {', '.join(sorted(downstream)) or '无'}")
-    print(f"\n改它的契约会波及 {len(downstream)} 个服务"
-          + (f"：{', '.join(sorted(downstream))}" if downstream else "（当前无人依赖）"))
+    print(
+        f"\n改它的契约会波及 {len(downstream)} 个服务"
+        + (f"：{', '.join(sorted(downstream))}" if downstream else "（当前无人依赖）")
+    )
     return 0
 
 
@@ -400,17 +409,30 @@ def cmd_relations(args: argparse.Namespace) -> int:
         return 2
 
     counts: dict[str, int] = {}
-    for _source, rel, _target in iter_edges(registry):
-        counts[rel] = counts.get(rel, 0) + 1
+    abox = registry.get("abox_graph")
+    if abox is not None:
+        # 关系实例不只在服务上：hosted_on / deployed_to / in_namespace / includes
+        # 的源节点是架构层实体，只数 services 会误报 0。
+        for name in relations["relations"]:
+            counts[name] = len(list(abox.triples((None, RCP[name], None))))
+    else:
+        for _source, rel, _target in iter_edges(registry):
+            counts[rel] = counts.get(rel, 0) + 1
 
     if args.json:
-        print(json.dumps({
-            "graphs": relations["graphs"],
-            "relations": {
-                name: {**spec, "instances": counts.get(name, 0)}
-                for name, spec in sorted(relations["relations"].items())
-            },
-        }, ensure_ascii=False, indent=2))
+        print(
+            json.dumps(
+                {
+                    "graphs": relations["graphs"],
+                    "relations": {
+                        name: {**spec, "instances": counts.get(name, 0)}
+                        for name, spec in sorted(relations["relations"].items())
+                    },
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
         return 0
 
     print("图（标 * 参与可达性，环与不可达只在此类图上判）：")
@@ -422,8 +444,10 @@ def cmd_relations(args: argparse.Namespace) -> int:
     print(header)
     for name, spec in sorted(relations["relations"].items()):
         allowed = ", ".join(spec.get("target_kinds") or []) or "—"
-        print(f"  {name:14} {spec.get('graph', ''):11} {spec.get('status', ''):9} "
-              f"{counts.get(name, 0):>4} {allowed}")
+        print(
+            f"  {name:14} {spec.get('graph', ''):11} {spec.get('status', ''):9} "
+            f"{counts.get(name, 0):>4} {allowed}"
+        )
     return 0
 
 
@@ -507,13 +531,18 @@ def cmd_shacl(args: argparse.Namespace) -> int:
     conforms, findings = validate_all(graph, shapes, concepts)
 
     if args.json:
-        print(json.dumps({
-            "conforms": conforms,
-            "findings": [
-                {"code": f.code, "focus": f.focus, "message": f.message}
-                for f in findings
-            ],
-        }, ensure_ascii=False, indent=2))
+        print(
+            json.dumps(
+                {
+                    "conforms": conforms,
+                    "findings": [
+                        {"code": f.code, "focus": f.focus, "message": f.message} for f in findings
+                    ],
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
     else:
         print(f"SHACL 约束验证（{shapes.name}）：{'合规' if conforms else '不合规'}")
         for f in findings:
@@ -539,11 +568,17 @@ def cmd_sparql(args: argparse.Namespace) -> int:
     downstream = sparql_dependents_of(graph, name)
 
     if args.json:
-        print(json.dumps({
-            "service": name,
-            "depends_on": sorted(upstream),
-            "depended_by": sorted(downstream),
-        }, ensure_ascii=False, indent=2))
+        print(
+            json.dumps(
+                {
+                    "service": name,
+                    "depends_on": sorted(upstream),
+                    "depended_by": sorted(downstream),
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
     else:
         print(f"服务 {name}（SPARQL 属性路径 dependsOn+）")
         print(f"  依赖闭包   : {', '.join(sorted(upstream)) or '无'}")
@@ -571,7 +606,8 @@ def build_parser() -> argparse.ArgumentParser:
     check = sub.add_parser("check", help="登记/契约/红线/图 一致性检查")
     _add_common(check, contracts=True)
     check.add_argument(
-        "-w", "--workspace",
+        "-w",
+        "--workspace",
         help="多仓工作区根，用于仓布局级红线（RL-004/005/007）与 E107；缺省取本体仓父目录",
     )
     check.add_argument(
@@ -586,7 +622,7 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument(
         "--require-workspace",
         action="store_true",
-        help="要求跨仓/跨源判定必须完整执行；有 S001/S003/S004 时退出码 2（CI 用，防假绿灯）",
+        help="要求跨仓/跨源判定必须完整执行；有 S001/S004 时退出码 2（CI 用，防假绿灯）",
     )
     check.add_argument("--json", action="store_true", help="输出 JSON")
     check.set_defaults(func=cmd_check)
@@ -602,7 +638,7 @@ def build_parser() -> argparse.ArgumentParser:
     impact.add_argument(
         "--graph",
         default="call",
-        help="在哪个域图上算闭包（call/data/contract/build/deploy/governance），缺省 call",
+        help="在哪个域图上算闭包（call/data/deploy/delivery/governance），缺省 call",
     )
     impact.add_argument("--json", action="store_true", help="输出 JSON")
     impact.set_defaults(func=cmd_impact)

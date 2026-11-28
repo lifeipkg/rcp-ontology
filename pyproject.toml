@@ -1,0 +1,51 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rcp-ontology"
+dynamic = ["version"]
+description = "Risk-control platform ontology and consistency checker"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "networkx>=3.3",
+    "pyshacl>=0.40",
+    "rdflib>=7.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "mypy>=1.10",
+    "pytest>=8,<10",
+    "ruff>=0.6",
+]
+
+[project.scripts]
+rcp-ontology = "checker.cli:main"
+
+[tool.setuptools]
+packages = ["checker"]
+
+[tool.setuptools.dynamic]
+version = {attr = "checker._version.__version__"}
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+extend-exclude = [".agents", ".pytest_cache", "rcp-contracts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true
+warn_unused_ignores = true
+warn_redundant_casts = true

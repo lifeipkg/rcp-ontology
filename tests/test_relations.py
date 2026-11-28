@@ -13,33 +13,52 @@ import pytest
 
 from checker import graph as G
 from checker.checks import check_dependency_graph, check_relations
+from checker.exporter import build_rdf
 from checker.loader import LoadError, load_relations
 from checker.relations import (
     kind_class,
     reachability_graphs,
     service_relations,
 )
-from checker.exporter import build_rdf
 
 ROOT = Path(__file__).resolve().parent.parent
 
 CONCEPTS = {
     "kinds": [
-        {"name": "gateway", "must_be_external": True, "is_entry": True,
-         "requires_port": True, "requires_contract": True,
-         "allowed_depends_on_kinds": ["worker", "data-gateway"]},
-        {"name": "worker", "must_be_external": False, "is_entry": False,
-         "requires_port": True, "requires_contract": True,
-         "allowed_depends_on_kinds": []},
-        {"name": "data-gateway", "must_be_external": False, "is_entry": False,
-         "requires_port": True, "requires_contract": True,
-         "allowed_depends_on_kinds": []},
-        {"name": "meta", "must_be_external": False, "is_entry": True,
-         "requires_port": False, "requires_contract": False,
-         "allowed_depends_on_kinds": []},
+        {
+            "name": "gateway",
+            "must_be_external": True,
+            "is_entry": True,
+            "requires_port": True,
+            "requires_contract": True,
+            "allowed_depends_on_kinds": ["worker", "data-gateway"],
+        },
+        {
+            "name": "worker",
+            "must_be_external": False,
+            "is_entry": False,
+            "requires_port": True,
+            "requires_contract": True,
+            "allowed_depends_on_kinds": [],
+        },
+        {
+            "name": "data-gateway",
+            "must_be_external": False,
+            "is_entry": False,
+            "requires_port": True,
+            "requires_contract": True,
+            "allowed_depends_on_kinds": [],
+        },
+        {
+            "name": "meta",
+            "must_be_external": False,
+            "is_entry": True,
+            "requires_port": False,
+            "requires_contract": False,
+            "allowed_depends_on_kinds": [],
+        },
     ],
     "capabilities": [],
-    "decisions": [],
 }
 
 
@@ -67,10 +86,8 @@ def service(name, kind, relations_map=None, depends_on=None, port=8000, **extra)
     return base
 
 
-def test_relations_ttl_declares_seven_graphs(relations):
-    assert set(relations["graphs"]) == {
-        "call", "data", "contract", "build", "deploy", "delivery", "governance"
-    }
+def test_relations_ttl_declares_five_graphs(relations):
+    assert set(relations["graphs"]) == {"call", "data", "deploy", "delivery", "governance"}
     assert reachability_graphs(relations) == {"call"}
     assert relations["relations"]["calls"]["status"] == "enforced"
 
@@ -85,11 +102,14 @@ def test_legacy_depends_on_maps_to_calls():
 
 def test_graphs_are_separated_by_domain(relations):
     """同一对节点上的不同关系必须落在不同图里，否则可达性会被污染。"""
-    registry = {"services": [
-        service("gw", "gateway", relations_map={"calls": ["a"], "queries": ["dw"]}),
-        service("a", "worker", port=8001),
-        service("dw", "data-gateway", port=8090),
-    ], "libraries": []}
+    registry = {
+        "services": [
+            service("gw", "gateway", relations_map={"calls": ["a"], "queries": ["dw"]}),
+            service("a", "worker", port=8001),
+            service("dw", "data-gateway", port=8090),
+        ],
+        "libraries": [],
+    }
 
     call = G.build_graph(registry, relations, "call")
     data = G.build_graph(registry, relations, "data")
@@ -99,34 +119,43 @@ def test_graphs_are_separated_by_domain(relations):
 
 def test_non_reachability_edge_does_not_make_node_reachable(relations):
     """数据边的存在不能让一个服务"变得可达"——那正是分域要防的误判。"""
-    registry = {"services": [
-        service("gw", "gateway", relations_map={"queries": ["dw"]}),
-        service("dw", "data-gateway", port=8090),
-    ], "libraries": []}
+    registry = {
+        "services": [
+            service("gw", "gateway", relations_map={"queries": ["dw"]}),
+            service("dw", "data-gateway", port=8090),
+        ],
+        "libraries": [],
+    }
 
     findings = check_dependency_graph(registry, CONCEPTS, relations)
     assert any(f.code == "E110" and "dw" in f.message for f in findings)
 
 
 def test_cycle_reported_on_non_call_graph(relations):
-    """成环在每张图上都判：构建图的双向引用同样是错误，只是措辞标注图名。"""
-    registry = {"services": [
-        service("a", "worker", relations_map={"depends_artifact": ["b"]}, port=8001),
-        service("b", "worker", relations_map={"depends_artifact": ["a"]}, port=8002),
-    ], "libraries": []}
+    """成环在每张图上都判：数据图的双向引用同样是错误，只是措辞标注图名。"""
+    registry = {
+        "services": [
+            service("a", "worker", relations_map={"queries": ["b"]}, port=8001),
+            service("b", "worker", relations_map={"queries": ["a"]}, port=8002),
+        ],
+        "libraries": [],
+    }
 
     findings = check_dependency_graph(registry, CONCEPTS, relations)
     cycles = [f for f in findings if f.code == "E108"]
-    assert cycles, "构建图成环必须报 E108"
-    assert "build" in cycles[0].message
+    assert cycles, "数据图成环必须报 E108"
+    assert "data" in cycles[0].message
 
 
 def test_e116_undeclared_relation(relations):
     """登记里出现未声明的关系名 = 那条边绕过了全部关系级判定。"""
-    registry = {"services": [
-        service("gw", "gateway", relations_map={"phone_home": ["a"]}),
-        service("a", "worker", port=8001),
-    ], "libraries": []}
+    registry = {
+        "services": [
+            service("gw", "gateway", relations_map={"phone_home": ["a"]}),
+            service("a", "worker", port=8001),
+        ],
+        "libraries": [],
+    }
 
     findings = check_relations(registry, relations, CONCEPTS)
     assert [f.code for f in findings if f.code == "E116"] == ["E116"]
@@ -149,12 +178,19 @@ def test_e105_only_for_relations_declaring_service_target(relations):
 
     否则血缘边会被 E105 全量误报——这正是"关系级判据必须由声明驱动"的反面教材。
     """
-    registry = {"services": [
-        service("a", "worker", relations_map={
-            "reads_table": ["job_postings"],
-            "queries": ["ghost"],
-        }),
-    ], "libraries": []}
+    registry = {
+        "services": [
+            service(
+                "a",
+                "worker",
+                relations_map={
+                    "reads_table": ["job_postings"],
+                    "queries": ["ghost"],
+                },
+            ),
+        ],
+        "libraries": [],
+    }
 
     e105 = [f for f in check_relations(registry, relations, CONCEPTS) if f.code == "E105"]
     assert len(e105) == 1
@@ -165,8 +201,15 @@ def test_e118_relation_without_graph(relations):
     """关系必须落在某张图上，否则它既不被判也不被算——悬空声明。"""
     broken = {
         "graphs": relations["graphs"],
-        "relations": {"floats": {"name": "floats", "graph": None, "status": "declared",
-                                 "sub_property_of": [], "source_kinds": [], "target_kinds": []}},
+        "relations": {
+            "floats": {
+                "name": "floats",
+                "graph": None,
+                "status": "declared",
+                "sub_property_of": [],
+                "target_kinds": [],
+            }
+        },
         "source": relations["source"],
     }
     findings = check_relations({"services": [], "libraries": []}, broken, CONCEPTS)
@@ -192,11 +235,14 @@ def test_load_relations_rejects_missing_layer(tmp_path):
 
 def test_exporter_marks_reachability_with_summary_edge(relations):
     """可达性图上的关系同时产出 typed 边与 dependsOn 汇总边；数据边只出 typed。"""
-    registry = {"services": [
-        service("gw", "gateway", relations_map={"calls": ["a"], "queries": ["dw"]}),
-        service("a", "worker", port=8001),
-        service("dw", "data-gateway", port=8090),
-    ], "libraries": []}
+    registry = {
+        "services": [
+            service("gw", "gateway", relations_map={"calls": ["a"], "queries": ["dw"]}),
+            service("a", "worker", port=8001),
+            service("dw", "data-gateway", port=8090),
+        ],
+        "libraries": [],
+    }
 
     g = build_rdf(registry, CONCEPTS, relations)
     from checker.namespaces import RCP
@@ -219,8 +265,12 @@ def test_architecture_relations_stay_out_of_reachability(relations):
     标 enforced 而登记里没有实例则会触发 W307 空转告警（新关系先立名后落地）。
     """
     architecture_layer = {
-        "in_boundary", "lifecycle", "decides_on", "supersedes", "promises",
-        "hosted_on", "deployed_to", "in_namespace", "includes", "enforces",
+        "in_boundary",
+        "lifecycle",
+        "hosted_on",
+        "deployed_to",
+        "in_namespace",
+        "includes",
     }
     for name in sorted(architecture_layer):
         spec = relations["relations"][name]

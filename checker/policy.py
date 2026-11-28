@@ -24,6 +24,7 @@ from typing import Any
 
 from rdflib import BNode, Graph, Literal, URIRef
 from rdflib.namespace import RDF, RDFS
+from rdflib.term import Node
 
 from .abox import kebab, snake
 from .namespaces import RCP
@@ -100,7 +101,7 @@ def _spec_of(g: Graph, node: Any, where: str) -> dict[str, Any] | None:
     return dict(sorted(spec.items()))
 
 
-def _redline_entry(g: Graph, node: URIRef) -> dict[str, Any]:
+def _redline_entry(g: Graph, node: Node) -> dict[str, Any]:
     where = f"redline {_local(node)}"
     redline_id = g.value(node, RCP.redlineId)
     if not redline_id:
@@ -116,7 +117,7 @@ def _redline_entry(g: Graph, node: URIRef) -> dict[str, Any]:
     return entry
 
 
-def _exception_entry(g: Graph, node: URIRef) -> dict[str, Any]:
+def _exception_entry(g: Graph, node: Node) -> dict[str, Any]:
     where = f"exception {_local(node)}"
     redline = g.value(node, RCP.redline)
     if not redline:

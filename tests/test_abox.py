@@ -9,11 +9,10 @@ import textwrap
 from pathlib import Path
 
 import pytest
-
-from checker.loader import LoadError, load_registry
 from rdflib import Graph
 
 from checker.abox import parse_abox
+from checker.loader import LoadError, load_registry
 
 HEADER = """\
 @prefix rcp:  <https://risk-control.platform/ontology#> .

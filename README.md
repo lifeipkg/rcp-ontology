@@ -18,8 +18,8 @@ ontology/
 │   ├── schema.ttl        类与属性的词汇层（本体的骨架）+ 本体头（身份与文件清单）
 │   ├── kinds.ttl         服务种类 + 五个行为属性
 │   ├── capabilities.ttl  能力立名与归属
-│   ├── architecture.ttl  架构层概念：团队、契约、表、存储、工作负载、边界、门禁、ADR、生命周期
-│   ├── relations.ttl     关系种类、七张分域图、端点约束
+│   ├── architecture.ttl  架构层概念：团队、契约、表、存储、工作负载、边界、门禁、生命周期
+│   ├── relations.ttl     关系种类、五张分域图、端点约束
 │   └── terms.ttl         业务术语与概念的对应
 ├── abox/                 实例 —— 本平台登记了什么
 │   ├── platform.ttl      平台标识、版本基线、服务发现
@@ -46,18 +46,18 @@ E119 校验它与磁盘一致。
 |---|---|---|
 | 组织 | `Team` | `owner` 字面量实体化，治理图才有归属节点 |
 | 交付 | `Contract` `Pipeline` `Gate` | 契约成为可挂版本与消费方的实体；`Gate` 让「红线有没有执行通道」可判 |
-| 数据 | `Datastore` `Table` `Component` | `reads_table` / `writes_table` 终于有端点类，改表可反查 |
+| 数据 | `Datastore` `Table` | `reads_table` / `writes_table` 终于有端点类，改表可反查 |
 | 运行 | `Environment` `Namespace` `Workload` `TrustBoundary` | `deployed_as` 有终点；跨界调用与边界内互调可区分 |
-| 演进 | `Adr` `LifecycleState` `QualityAttribute` | 红线有决策出处；退役不再只是 README 段落 |
+| 演进 | `LifecycleState` | 退役不再只是 README 段落 |
 
 两条硬边界：
 
 - 这些类都**不** `rdfs:subClassOf rcp:Service`。它们无端口、不探活、不参与可达性，
-  挂上 `Service` 会被服务形状误判为「缺端口」。对应的边一律进非可达性图（数据/契约/
-  部署/交付/治理），**不进 call 图** —— `test_relations.py` 有护栏守着。
-- `Adr` 与 `QualityAttribute` 只立名、暂无实例：现有 5 条红线的决策时间与决策人不在
-  仓内留存，本平台也未做运行时标定，写任何目标值都会变成不可验证的承诺。真实记录
-  落地时补 `abox/architecture.ttl` 的实例即可，不需要改 TBox。
+  挂上 `Service` 会被服务形状误判为「缺端口」。对应的边一律进非可达性图（数据/部署/
+  交付/治理），**不进 call 图** —— `test_relations.py` 有护栏守着。
+- **没有实例的类与关系不入库。** 4.0.0 起按「有实例或被检查器消费」裁剪：`Adr`、
+  `QualityAttribute`、`Component`、`Tenant`、`Role`、`Permission`，以及 14 条零实例
+  关系已删除。需要时随真实实例一起加回，不预先占位。
 
 ## 为什么全是 TTL
 
@@ -87,7 +87,7 @@ E119 校验它与磁盘一致。
 - **SHACL** 是「值/关系约束」的唯一实现：依赖登记、依赖白名单、`external` 方向、
   种类/能力声明、TBox 自洽、port/contract 必填。约束来源是 `shapes/core.ttl`（静态）
   + `shapes.py`（从 `tbox/kinds.ttl` 编译，规则即数据）。
-- **SPARQL 与 `graph.py` 的 BFS 是两条不同口径，两条都留**：`impact --graph <域>`
+- **SPARQL 与 `graph.py` 的图遍历是两条不同口径，两条都留**：`impact --graph <域>`
   按关系所属图分域算闭包，`sparql` 只覆盖可达性图（exporter 只为可达性图物化
   `dependsOn` 汇总边）。两者在可达性图上必须给出相同闭包，由 `tests/test_rdf.py`
   对真实登记逐服务校验；出了可达性图 SPARQL 不适用，这是分域语义的结果，不是缺陷。
@@ -108,48 +108,50 @@ E119 校验它与磁盘一致。
 **真源里不写汇总边** —— 写进去等于把推导结论当事实。
 
 导出范围含架构层实例（团队、契约、表、工作负载、边界、流水线门禁），它们不经字典视图，
-由 `abox/` 合并原图直接并入。这是 E210–E213 能命中的前提：形状只对导出图生效，
+由 `abox/` 合并原图直接并入。这是 E210–E212 能命中的前提：形状只对导出图生效，
 实例不进图，形状就只是装饰。
 
 ## 用法
 
 ```bash
-pip install -r requirements.txt
+python -m pip install -e ".[dev]"
 
 # 一致性检查（-w 指多仓工作区根；不给则跨仓判定输出 S001 明示跳过）
-python checker/cli.py check --contracts ../rcp-contracts -w ..
-python checker/cli.py check --contracts ../rcp-contracts -w .. --json
+python -m checker check --contracts ../rcp-contracts -w ..
+python -m checker check --contracts ../rcp-contracts -w .. --json
 
-# 要求跨仓/跨源判定必须完整执行：有 S001/S003/S004 时退出码 2，防"假绿灯"
-python checker/cli.py check --contracts ../rcp-contracts -w .. --require-workspace
+# 要求跨仓/跨源判定必须完整执行：有 S001/S004 时退出码 2，防"假绿灯"
+python -m checker check --contracts ../rcp-contracts -w .. --require-workspace
 
 # 架构熵基线对比：本体仓在 <ref> 处与当前的声明层结论差集（新增/消失的 error+warn）
-python checker/cli.py check --contracts ../rcp-contracts -w .. --baseline origin/main
+python -m checker check --contracts ../rcp-contracts -w .. --baseline origin/main
 
 # 历史检查器看历史数据：把"数据漂移"与"规则漂移"解耦
-python checker/cli.py check --contracts ../rcp-contracts -w .. \
+python -m checker check --contracts ../rcp-contracts -w .. \
   --baseline origin/main --checker-ref HEAD~1
 
 # 改一个服务之前，先看它会波及谁
-# （--graph 选域：call / data / contract / build / deploy / delivery / governance）
-python checker/cli.py impact --service dataway
-python checker/cli.py impact --service dataway --graph data
+# （--graph 选域：call / data / deploy / delivery / governance）
+python -m checker impact --service dataway
+python -m checker impact --service dataway --graph data
 
 # 我们到底建模了哪些关系、哪些还只是立了名没有实例
-python checker/cli.py relations
+python -m checker relations
 
 # 按 owner 生成 CODEOWNERS（让归属落到审批上）
-python checker/cli.py owners --org your-org --out .github/CODEOWNERS
+python -m checker owners --org your-org --out .github/CODEOWNERS
 
 # 渲染服务目录（生成物，勿手改）
-python checker/cli.py render --out SERVICES.md
+python -m checker render --out SERVICES.md
 
 # 语义网层
-python checker/cli.py export --out /tmp/services.ttl
-python checker/cli.py shacl
-python checker/cli.py sparql --service dataway
+python -m checker export --out /tmp/services.ttl
+python -m checker shacl
+python -m checker sparql --service dataway
 
-# 测试（正向闭合 + 每条约束各一条反例）
+# 质量闸（配置见 pyproject.toml）
+python -m ruff check .
+python -m mypy checker
 python -m pytest -q
 ```
 
@@ -172,10 +174,9 @@ python -m pytest -q
 | E107 | 工作区存在 `rcp-*` 目录但未登记（或反之，仅完整工作区判后者） | Python | error |
 | E201 | kind 未在 TBox 声明 | SHACL | error |
 | E202 | capability 未在 TBox 立名 | SHACL | error |
-| E210 | 架构资产（团队/契约/表/存储/工作负载/流水线/门禁/环境/命名空间/边界/组件）缺 owner | SHACL | error |
+| E210 | 架构资产（团队/契约/表/存储/工作负载/流水线/门禁/环境/命名空间/边界）缺 owner | SHACL | error |
 | E211 | 契约资产缺 `path` 或 `version`（无法与磁盘对表、无法判破坏性变更） | SHACL | error |
 | E212 | 工作负载未声明所属环境（`deployed_to`） | SHACL | error |
-| E213 | ADR 缺 `decision` 正文或 `decidedOn` 日期 | SHACL | error |
 
 ### 图与公理
 
@@ -228,6 +229,21 @@ python -m pytest -q
 | W301 | capability 立名但无服务使用 | 真源唯一，立名即被引用 |
 | W303 | 种类未在术语表立名 | 术语与结构约束职责重叠，`tbox/kinds.ttl` 已唯一承载种类 |
 | W304 | 能力除 owner 外还有别的实现者 | 单 owner 契约模型下不存在多实现 |
+| E213 | ADR 必须带 `decision` 与 `decidedOn` | 4.0.0 删除无实例的 `Adr` 类；ADR 落地时随实例加回 |
+
+### 4.0.0 裁剪记录
+
+- 删除零实例类：`Adr`、`QualityAttribute`、`Component`、`Tenant`、`Role`、`Permission`
+- 删除零实例关系：`publishes`、`subscribes`、`migrates`、`exposes`、`consumes`、
+  `depends_artifact`、`aligns_stack`、`routes_to`、`enforces`、`governed_by`、
+  `waived_by`、`decides_on`、`supersedes`、`promises`
+- 删除随之空掉的两张图：`contract`、`build`
+- 删除未使用的数据属性：Java/Spring 历史版本钉、`server`、`discoveryGroup`、
+  `decision`、`decidedOn`、`metric`、`targetValue`、`source`、`assert`、
+  `sourceKind`、`internalHosts`
+- 修复 `include` / `allowPrefixes` / `allowKinds` / `denyValues` 的 TBox 类型：
+  它们是 RDF 列表，不是单值字符串
+- 变更记录见 [CHANGELOG.md](CHANGELOG.md)
 
 ## 三条设计约定
 

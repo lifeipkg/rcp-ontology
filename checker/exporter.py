@@ -16,7 +16,7 @@
 一处例外：**架构层实例**（团队、契约、表、存储、工作负载、环境、命名空间、边界、
 流水线、门禁）不属于 services / libraries，字典视图不承载它们。这部分直接从
 ``registry["abox_graph"]``（abox/ 的合并原图）并入，跳过已登记的服务主体——同一事实
-不建第二条产出路径。没有这条并入，``shapes/core.ttl`` 里针对架构资产的 E210–E213
+不建第二条产出路径。没有这条并入，``shapes/core.ttl`` 里针对架构资产的 E210–E212
 会全部空转。
 
 三元组形态：
@@ -30,7 +30,7 @@
     可达性图上的每条关系都声明了 rdfs:subPropertyOf rcp:dependsOn。这里的汇总边
     等价于 RDFS 推演的结果，导出时一次性物化——避免每个消费者（SHACL、SPARQL、
     推理机、外部工具）各自跑一遍推理才能看到闭包。派生物由单一事实导出，不回写，
-    所以不构成第二份真源。非可达性图（数据、构建、部署、治理）只产出 typed 边，
+    所以不构成第二份真源。非可达性图（数据、部署、交付、治理）只产出 typed 边，
     它们的边不得进入可达性计算，这正是分域的目的。
 
 kind 通过 rdf:type 表达（OWL 的类归属），不另设 kind 数据属性——这正是
@@ -86,7 +86,9 @@ def _service_node(
     for rel, targets in service_relations(service).items():
         # 未声明的关系仍原样导出：让 E117 端点约束无从命中，但 E116 能报出这条边，
         # 而不是让它在导出环节被静默丢弃。
-        graph_name = relation_graph(relations, rel) if relations else ("call" if rel == "calls" else None)
+        graph_name = (
+            relation_graph(relations, rel) if relations else ("call" if rel == "calls" else None)
+        )
         for target in targets:
             g.add((node, RCP[rel], RCP[target]))
             if graph_name == "call":
@@ -168,8 +170,6 @@ def _relation_node(
         g.add((node, RCP.graph, Literal(str(graph_name))))
     if graph_spec and graph_spec.get("reachability"):
         g.add((node, RDFS.subPropertyOf, RCP.dependsOn))
-    for kind in spec.get("source_kinds") or []:
-        g.add((node, RCP.sourceKind, RCP[str(kind)]))
     for kind in spec.get("target_kinds") or []:
         g.add((node, RCP.targetKind, RCP[str(kind)]))
 
@@ -182,7 +182,7 @@ def build_rdf(
     """把登记与概念声明翻译成 RDF 图。
 
     TBox 自带原图（``concepts["tbox_graph"]``，来自 tbox/ 的合并图）时直接并入，
-    不再从字典反向合成种类/能力/决策三元组——同一事实只允许有一条产出路径，否则
+    不再从字典反向合成种类/能力三元组——同一事实只允许有一条产出路径，否则
     字典与图之间会多出一个可漂移的翻译器。只有手工构造字典的调用方（测试、外部集成）
     才走合成路径。
 
@@ -213,7 +213,8 @@ def build_rdf(
     if abox is not None:
         covered = {
             RCP[str(entry["name"])]
-            for entry in list(registry.get("services") or []) + list(registry.get("libraries") or [])
+            for entry in list(registry.get("services") or [])
+            + list(registry.get("libraries") or [])
             if entry.get("name")
         }
         for subject, predicate, obj in abox:
