@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -35,22 +37,27 @@ rcp:ghost a rcp:Worker, rcp:Service ;
     rcp:hasCapability rcp:patrol.ghost .
 """
 
-POLICY = """@prefix rcp:  <https://risk-control.platform/ontology#> .
-@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
-rcp:RL-001 a rcp:Redline ;
-    rcp:redlineId "RL-001" ; rcp:slug "x" ; rdfs:label "x" ;
-    rcp:spec [ a rcp:RegistryAssert ; rcp:via "kinds.allowedDependsOn" ] .
-"""
-
 
 def _minimal_ontology(tmp_path: Path) -> Path:
     """构造一个最小本体仓，含一个声明层违规（未立名能力 E202）。"""
-    for layer in ("tbox", "abox", "policy"):
+    for layer in ("tbox", "abox", "policy", "shapes"):
         (tmp_path / "ontology" / layer).mkdir(parents=True)
+    package_root = ONTOLOGY_ROOT
+    shutil.copy2(
+        package_root / "ontology" / "policy" / "diagnostics.ttl",
+        tmp_path / "ontology" / "policy" / "diagnostics.ttl",
+    )
+    shutil.copy2(
+        package_root / "ontology" / "policy" / "redlines.ttl",
+        tmp_path / "ontology" / "policy" / "redlines.ttl",
+    )
+    shutil.copy2(
+        package_root / "ontology" / "shapes" / "core.ttl",
+        tmp_path / "ontology" / "shapes" / "core.ttl",
+    )
     (tmp_path / "ontology" / "tbox" / "tbox.ttl").write_text(TBOX, encoding="utf-8")
     (tmp_path / "ontology" / "abox" / "platform.ttl").write_text(ABOX_PLATFORM, encoding="utf-8")
     (tmp_path / "ontology" / "abox" / "services.ttl").write_text(ABOX_SERVICES, encoding="utf-8")
-    (tmp_path / "ontology" / "policy" / "redlines.ttl").write_text(POLICY, encoding="utf-8")
     return tmp_path
 
 
@@ -74,6 +81,26 @@ def test_check_without_contracts_reports_skip(tmp_path: Path, capsys):
     main(["check", "--ontology", str(ontology), "-w", str(tmp_path)])
     out = capsys.readouterr().out
     assert "S004" in out
+
+
+def test_invalid_scan_spec_reports_e302_without_crashing(tmp_path: Path, capsys):
+    shutil.copytree(ONTOLOGY_ROOT / "ontology", tmp_path / "ontology")
+    path = tmp_path / "ontology" / "policy" / "redlines.ttl"
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    assert any('rcp:message "{rel} 含 DDL' in line for line in lines)
+    path.write_text(
+        "".join(line for line in lines if 'rcp:message "{rel} 含 DDL' not in line),
+        encoding="utf-8",
+    )
+
+    assert main(["check", "--ontology", str(tmp_path), "-w", str(tmp_path), "--json"]) == 1
+    captured = capsys.readouterr()
+    payload = json.loads(captured.out)
+    assert any(
+        finding["code"] == "E302" and "message" in finding["message"]
+        for finding in payload["errors"]
+    )
+    assert "Traceback" not in captured.err
 
 
 def test_impact_reports_unknown_service(tmp_path: Path, capsys):

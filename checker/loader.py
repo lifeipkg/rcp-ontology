@@ -163,7 +163,7 @@ def load_relations(root: Path) -> dict[str, Any]:
     try:
         return parse_relations(graph, ", ".join(p.name for p in files))
     except ValueError as exc:
-        # 关系层不可用不是加载致命错误：调用方据此降级并输出 S002，
+        # 关系层不可用不是加载致命错误：调用方据此降级并明示"关系级判定未执行"，
         # 而不是让 impact/relations 这类命令直接崩掉。
         raise LoadError(str(exc)) from exc
 
@@ -194,7 +194,7 @@ def load_header(root: Path) -> dict[str, Any]:
 
     返回值：``iri`` / ``version_info`` / ``version_iri`` / ``label`` 四个字符串（缺省
     None），以及 ``parts`` —— ``dcterms:hasPart`` 声明的仓内相对路径（已排序）。
-    没有 header 时返回全 None 的空结构，由调用方判 E119（不在这里 raise，因为"没写"
+    没有 header 时返回全 None 的空结构，由调用方报告本体头缺失（不在这里 raise，因为"没写"
     是缺陷而非加载失败，报错文案要能说清缺什么）。
     """
     graph, files = parse_layer(root, TBOX_DIR)

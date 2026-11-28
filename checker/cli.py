@@ -4,7 +4,7 @@
 契约仓只提供 OpenAPI，用 ``--contracts`` 定位，且只有 check 需要。
 
 用法：
-    # 一致性检查（-w 指多仓工作区根；不给则跨仓判定输出 S001 明示跳过）
+    # 一致性检查（-w 指多仓工作区根；不给则跨仓判定明示跳过）
     python checker/cli.py check --contracts ../rcp-contracts -w .. [--json]
     python checker/cli.py check --contracts ../rcp-contracts -w .. --baseline origin/main
 
@@ -38,6 +38,11 @@ if __package__ in (None, ""):
 
 from checker import graph as G  # noqa: E402
 from checker.checks import check_all, check_declarations, diff_findings  # noqa: E402
+from checker.diagnostics import (  # noqa: E402
+    load_diagnostics,
+    render_diagnostics_markdown,
+    validate_diagnostic_usage,
+)
 from checker.loader import (  # noqa: E402
     SCOPE_DECLARATION,
     SCOPE_WORKSPACE,
@@ -46,6 +51,7 @@ from checker.loader import (  # noqa: E402
     load_concepts,
     load_registry,
     load_relations,
+    ontology_root,
 )
 from checker.namespaces import RCP  # noqa: E402
 from checker.relations import iter_edges, service_relations  # noqa: E402
@@ -77,7 +83,7 @@ def _load_declarations(args: argparse.Namespace):
 
     全部来自本仓 ontology/ 目录下的 TTL —— 没有 YAML，也没有第二处真源。
 
-    关系层不可用不致命：返回 None，由检查器输出 S002 明示"关系级判定未执行"，
+    关系层不可用不致命：返回 None，由检查器明示"关系级判定未执行"，
     而不是让命令直接失败——这与「不可判就明说跳过」的约定一致。
     """
     root = _ontology_root(args)
@@ -196,6 +202,7 @@ def cmd_check(args: argparse.Namespace) -> int:
             return 2
 
     try:
+        diagnostics = load_diagnostics(ontology)
         findings = check_all(ontology, contracts, workspace)
     except LoadError as exc:
         if baseline_dir:
@@ -272,13 +279,34 @@ def cmd_check(args: argparse.Namespace) -> int:
     if errors:
         return 1
     if args.require_workspace:
-        blocked = [f for f in infos if f.code in {"S001", "S004"}]
+        blocked_codes = {
+            diagnostics[RCP.diagWorkspaceIncomplete].code,
+            diagnostics[RCP.diagContractsUnavailable].code,
+        }
+        blocked = [f for f in infos if f.code in blocked_codes]
         if blocked:
             print(
                 "[rcp-ontology] --require-workspace：存在未执行的跨仓/跨源判定，视为失败",
                 file=sys.stderr,
             )
             return 2
+    return 0
+
+
+def cmd_docs(args: argparse.Namespace) -> int:
+    """从 policy 诊断目录渲染 Markdown 码表。"""
+    try:
+        diagnostics = load_diagnostics(_ontology_root(args))
+        validate_diagnostic_usage(diagnostics)
+    except LoadError as exc:
+        print(f"[rcp-ontology] 声明不可用: {exc}", file=sys.stderr)
+        return 2
+    text = render_diagnostics_markdown(diagnostics)
+    if args.out:
+        Path(args.out).write_text(text, encoding="utf-8", newline="\n")
+        print(f"已渲染: {args.out}")
+    else:
+        print(text)
     return 0
 
 
@@ -517,18 +545,19 @@ def cmd_export(args: argparse.Namespace) -> int:
 
 def cmd_shacl(args: argparse.Namespace) -> int:
     """L3 验证：对导出的 RDF 图跑 SHACL 约束（静态 + 动态 shapes）。"""
-    try:
-        registry, concepts, relations, _root = _load_declarations(args)
-    except LoadError as exc:
-        print(f"[rcp-ontology] 声明不可用: {exc}", file=sys.stderr)
-        return 2
-
     from checker.exporter import build_rdf
     from checker.validator import validate_all
 
-    graph = build_rdf(registry, concepts, relations)
-    shapes = _ontology_root(args) / "ontology" / "shapes" / "core.ttl"
-    conforms, findings = validate_all(graph, shapes, concepts)
+    try:
+        registry, concepts, relations, root = _load_declarations(args)
+        diagnostics = load_diagnostics(root)
+        validate_diagnostic_usage(diagnostics)
+        graph = build_rdf(registry, concepts, relations)
+        shapes = ontology_root(root) / "shapes" / "core.ttl"
+        conforms, findings = validate_all(graph, shapes, concepts, diagnostics)
+    except LoadError as exc:
+        print(f"[rcp-ontology] 声明不可用: {exc}", file=sys.stderr)
+        return 2
 
     if args.json:
         print(
@@ -536,7 +565,13 @@ def cmd_shacl(args: argparse.Namespace) -> int:
                 {
                     "conforms": conforms,
                     "findings": [
-                        {"code": f.code, "focus": f.focus, "message": f.message} for f in findings
+                        {
+                            "code": f.code,
+                            "severity": f.severity,
+                            "focus": f.focus,
+                            "message": f.message,
+                        }
+                        for f in findings
                     ],
                 },
                 ensure_ascii=False,
@@ -546,7 +581,7 @@ def cmd_shacl(args: argparse.Namespace) -> int:
     else:
         print(f"SHACL 约束验证（{shapes.name}）：{'合规' if conforms else '不合规'}")
         for f in findings:
-            print(f"  - {f.code}: {f.focus}: {f.message}")
+            print(f"  [{f.severity.upper():5}] {f.code}: {f.focus}: {f.message}")
     return 0 if conforms else 1
 
 
@@ -595,7 +630,7 @@ def _add_common(parser: argparse.ArgumentParser, *, contracts: bool = False) -> 
     if contracts:
         parser.add_argument(
             "--contracts",
-            help="契约仓根目录：只用于定位 OpenAPI 与生成物，不给则相关判定输出 S004 跳过",
+            help="契约仓根目录：只用于定位 OpenAPI 与生成物，不给则相关判定明示跳过",
         )
 
 
@@ -608,7 +643,7 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument(
         "-w",
         "--workspace",
-        help="多仓工作区根，用于仓布局级红线（RL-004/005/007）与 E107；缺省取本体仓父目录",
+        help="多仓工作区根，用于仓布局级红线与仓目录登记核对；缺省取本体仓父目录",
     )
     check.add_argument(
         "--baseline",
@@ -622,10 +657,15 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument(
         "--require-workspace",
         action="store_true",
-        help="要求跨仓/跨源判定必须完整执行；有 S001/S004 时退出码 2（CI 用，防假绿灯）",
+        help="要求跨仓/跨源判定必须完整执行；存在跳过说明时退出码 2（CI 用，防假绿灯）",
     )
     check.add_argument("--json", action="store_true", help="输出 JSON")
     check.set_defaults(func=cmd_check)
+
+    docs = sub.add_parser("docs", help="从 policy 渲染诊断目录 Markdown")
+    _add_common(docs)
+    docs.add_argument("--out", help="输出文件，缺省打印")
+    docs.set_defaults(func=cmd_docs)
 
     render = sub.add_parser("render", help="渲染服务目录 Markdown")
     _add_common(render)

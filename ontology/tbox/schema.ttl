@@ -37,8 +37,8 @@
 <https://risk-control.platform/ontology>
     a owl:Ontology ;
     rdfs:label "平台本体" ;
-    owl:versionInfo "4.0.0" ;
-    owl:versionIRI <https://risk-control.platform/ontology/4.0.0> ;
+    owl:versionInfo "4.1.0" ;
+    owl:versionIRI <https://risk-control.platform/ontology/4.1.0> ;
     dcterms:hasPart
         "tbox/schema.ttl" ,
         "tbox/kinds.ttl" ,
@@ -50,6 +50,7 @@
         "abox/services.ttl" ,
         "abox/architecture.ttl" ,
         "policy/redlines.ttl" ,
+        "policy/diagnostics.ttl" ,
         "shapes/core.ttl" ;
     rdfs:comment """本目录下的 TTL 是平台声明层的唯一真源；契约仓只保留接口契约（OpenAPI 与消息 schema）。
 
@@ -69,12 +70,13 @@
 
   policy/  规则 —— 什么算违规
     redlines.ttl      架构红线（spec 即执行参数）与例外登记
+    diagnostics.ttl   诊断码、语义、严重级别、执行器与消息模板
 
   shapes/  约束 —— 图形状
     core.ttl          SHACL 静态约束（不随 TBox 变化的固定结构约束）
 
 新增文件放在对应层；跨层的引用只允许"abox 引用 tbox"，不允许反向。
-新增后必须同步上面的 dcterms:hasPart，否则 E119 会报"清单遗漏"。
+新增后必须同步上面的 dcterms:hasPart，否则本体头校验会报"清单遗漏"。
 """ .
 
 # ── 类：实体 ────────────────────────────────────────────────────────────────
@@ -105,8 +107,15 @@ rcp:RelationGraph a owl:Class ; rdfs:label "关系图" ;
 
 # ── 类：规则 ────────────────────────────────────────────────────────────────
 
+rcp:Diagnostic a owl:Class ; rdfs:label "诊断" ;
+                rdfs:comment "检查器输出的稳定机器码及其语义。码本身不编码含义；label、slug、severity 与消息模板才是可读真源。" .
+
+rcp:DiagnosticMessage a owl:Class ; rdfs:label "诊断消息" ;
+                      rdfs:comment "一条可复用的诊断消息模板；占位符由执行器提供事实值。" .
+
 rcp:Redline     a owl:Class ; rdfs:label "架构红线" ;
-                rdfs:comment "可机械检查的硬约束。无 rcp:spec 即纸面红线（E301）。" .
+                rdfs:subClassOf rcp:Diagnostic ;
+                rdfs:comment "可机械检查的硬约束。无 rcp:spec 即纸面红线。" .
 
 rcp:Exception   a owl:Class ; rdfs:label "红线例外" ;
                 rdfs:comment "无法立即消除的偏离。必须带 scope/match/reason/owner/reviewBy，过期自动转红。" .
@@ -160,6 +169,14 @@ rcp:covers a owl:ObjectProperty ;
 rcp:redline a owl:ObjectProperty ;
             rdfs:domain rcp:Exception ;
             rdfs:range  rcp:Redline .
+
+# 诊断关联：shape 与消息只引用语义 IRI，码字面量仅在诊断个体上出现。
+rcp:diagnostic        a owl:ObjectProperty ; rdfs:range rcp:Diagnostic .
+rcp:diagnosticMessage a owl:ObjectProperty ; rdfs:range rcp:DiagnosticMessage .
+rcp:defaultMessage     a owl:ObjectProperty ;
+                        rdfs:domain rcp:Diagnostic ; rdfs:range rcp:DiagnosticMessage .
+rcp:messageFor         a owl:ObjectProperty ;
+                        rdfs:domain rcp:DiagnosticMessage ; rdfs:range rcp:Diagnostic .
 
 # 以下四个是"指向结构"的对象属性：目标是空白节点（内嵌结构），不是字面量。
 rcp:expected a owl:ObjectProperty ; rdfs:domain rcp:Service .
@@ -222,8 +239,15 @@ rcp:targetKind a owl:ObjectProperty .
 # 术语。
 rcp:slug a owl:DatatypeProperty ; rdfs:range xsd:string .
 
-# 红线与例外。
-rcp:redlineId   a owl:DatatypeProperty ; rdfs:range xsd:string .
+# 诊断与红线。
+rcp:code        a owl:DatatypeProperty ; rdfs:domain rcp:Diagnostic ; rdfs:range xsd:string .
+rcp:severity    a owl:DatatypeProperty ; rdfs:domain rcp:Diagnostic ; rdfs:range xsd:string .
+rcp:enforcedBy  a owl:DatatypeProperty ; rdfs:domain rcp:Diagnostic ; rdfs:range xsd:string .
+rcp:severityOnException a owl:DatatypeProperty ; rdfs:domain rcp:Diagnostic ; rdfs:range xsd:string .
+rcp:severityWarn a owl:DatatypeProperty ; rdfs:domain rcp:Diagnostic ; rdfs:range xsd:string .
+rcp:messageTemplate a owl:DatatypeProperty ; rdfs:domain rcp:DiagnosticMessage ; rdfs:range xsd:string .
+rcp:redlineId   a owl:DatatypeProperty ;
+                 rdfs:subPropertyOf rcp:code ; rdfs:range xsd:string .
 rcp:rationale   a owl:DatatypeProperty ; rdfs:range xsd:string .
 rcp:rule        a owl:DatatypeProperty ; rdfs:range xsd:string .
 rcp:scope       a owl:DatatypeProperty ; rdfs:range xsd:string .

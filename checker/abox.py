@@ -18,7 +18,7 @@
 
 本模块不认识"哪些谓词是关系"：只要不在属性白名单里，就当关系边。这样新增关系
 不需要改这里，与 tbox/relations.ttl 的扩展方式保持一致。代价是谓词拼错不会静默 ——
-目标不是 IRI 的未知谓词会直接报错，拼成另一个名字则由 E116 报"未声明关系"。
+目标不是 IRI 的未知谓词会直接报错，拼成另一个名字则由关系声明检查报"未声明关系"。
 """
 
 from __future__ import annotations
@@ -203,7 +203,7 @@ def _service_entry(g: Graph, node: Node, kind: str) -> dict[str, Any]:
     if health is not None:
         entry["health"] = str(health)
 
-    # 空列表是合法声明，所以这两个键总是出现，E001 仍能判"repo/kind/owner 漏写"。
+    # 空列表是合法声明，所以这两个键总是出现，必填字段检查仍能判"repo/kind/owner 漏写"。
     entry["capabilities"] = sorted(_local(c) for c in g.objects(node, RCP.hasCapability))
     entry["contracts"] = sorted(str(c) for c in g.objects(node, RCP.contract))
     entry["relations"] = _relations_of(g, node, name)

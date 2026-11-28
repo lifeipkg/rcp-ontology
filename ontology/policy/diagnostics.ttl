@@ -1,0 +1,338 @@
+@prefix rcp:  <https://risk-control.platform/ontology#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 诊断目录：E/W/S 码与消息模板的单一真源。
+#
+# 红线（RL）不在这里重复登记：它们同时是 rcp:Diagnostic，码由 rcp:redlineId
+# 提供（redlineId 是 code 的子属性），规则与执行规格仍在 redlines.ttl。
+# Python 与 SHACL 只引用 diag/msg 语义 IRI；码字面量只出现在本层与红线个体上。
+# ─────────────────────────────────────────────────────────────────────────────
+
+rcp:diagServiceRequiredFields a rcp:Diagnostic ;
+    rcp:code "E001" ; rcp:slug "service-required-fields" ;
+    rdfs:label "服务缺必填字段" ; rcp:severity "error" ; rcp:enforcedBy "python shacl" ;
+    rcp:defaultMessage rcp:msgServiceRequiredFields .
+rcp:msgServiceRequiredFields a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagServiceRequiredFields ;
+    rcp:messageTemplate "{name} 缺少必填字段: {missing}" .
+rcp:msgServicePortRequired a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagServiceRequiredFields ;
+    rcp:messageTemplate "该种类服务必须有 port" .
+
+rcp:diagServiceIdentityConflict a rcp:Diagnostic ;
+    rcp:code "E002" ; rcp:slug "service-identity-conflict" ;
+    rdfs:label "服务名、repo 或端口冲突" ; rcp:severity "error" ; rcp:enforcedBy "python" ;
+    rcp:defaultMessage rcp:msgServiceNameDuplicate .
+rcp:msgServiceNameDuplicate a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagServiceIdentityConflict ;
+    rcp:messageTemplate "服务名重复: {name}" .
+rcp:msgRepoDuplicate a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagServiceIdentityConflict ;
+    rcp:messageTemplate "repo 被 {first} 与 {name} 重复使用: {repo}" .
+rcp:msgPortConflict a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagServiceIdentityConflict ;
+    rcp:messageTemplate "端口 {port} 被 {first} 与 {name} 同时占用" .
+
+rcp:diagDependencyTargetUnregistered a rcp:Diagnostic ;
+    rcp:code "E105" ; rcp:slug "dependency-target-unregistered" ;
+    rdfs:label "依赖了未登记的服务" ; rcp:severity "error" ; rcp:enforcedBy "python shacl" ;
+    rcp:defaultMessage rcp:msgDependencyTargetUnregistered .
+rcp:msgDependencyTargetUnregistered a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagDependencyTargetUnregistered ;
+    rcp:messageTemplate "依赖了未登记的服务" .
+rcp:msgRelationTargetUnregistered a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagDependencyTargetUnregistered ;
+    rcp:messageTemplate "{source} 的 {rel} 指向未登记的目标: {target}" .
+
+rcp:diagDependencyKindNotAllowed a rcp:Diagnostic ;
+    rcp:code "E106" ; rcp:slug "dependency-kind-not-allowed" ;
+    rdfs:label "依赖了种类规则不允许的种类" ; rcp:severity "error" ; rcp:enforcedBy "shacl" ;
+    rcp:defaultMessage rcp:msgDependencyKindNotAllowed .
+rcp:msgDependencyKindNotAllowed a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagDependencyKindNotAllowed ;
+    rcp:messageTemplate "{kind_name}({kind_class}) 依赖种类越界" .
+
+rcp:diagRepositoryRegistrationMismatch a rcp:Diagnostic ;
+    rcp:code "E107" ; rcp:slug "repository-registration-mismatch" ;
+    rdfs:label "仓目录与登记不一致" ; rcp:severity "error" ; rcp:enforcedBy "python" ;
+    rcp:defaultMessage rcp:msgRepositoryUnregistered .
+rcp:msgRepositoryUnregistered a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagRepositoryRegistrationMismatch ;
+    rcp:messageTemplate "工作区存在 {name}，但 abox/services.ttl 未登记该仓（先登记再开发）" .
+rcp:msgRepositoryMissing a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagRepositoryRegistrationMismatch ;
+    rcp:messageTemplate "abox 登记了 {name}，但工作区没有该目录（仓库改名或未检出）" .
+
+rcp:diagKindUndeclared a rcp:Diagnostic ;
+    rcp:code "E201" ; rcp:slug "kind-undeclared" ;
+    rdfs:label "服务种类未在 TBox 声明" ; rcp:severity "error" ; rcp:enforcedBy "shacl" ;
+    rcp:defaultMessage rcp:msgKindUndeclared .
+rcp:msgKindUndeclared a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagKindUndeclared ;
+    rcp:messageTemplate "服务种类未在 TBox 声明" .
+
+rcp:diagCapabilityUndeclared a rcp:Diagnostic ;
+    rcp:code "E202" ; rcp:slug "capability-undeclared" ;
+    rdfs:label "能力未在 TBox 立名" ; rcp:severity "error" ; rcp:enforcedBy "shacl" ;
+    rcp:defaultMessage rcp:msgCapabilityUndeclared .
+rcp:msgCapabilityUndeclared a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagCapabilityUndeclared ;
+    rcp:messageTemplate "使用了未立名的能力" .
+
+rcp:diagArchitectureOwnerMissing a rcp:Diagnostic ;
+    rcp:code "E210" ; rcp:slug "architecture-owner-missing" ;
+    rdfs:label "架构资产缺 owner" ; rcp:severity "error" ; rcp:enforcedBy "shacl" ;
+    rcp:defaultMessage rcp:msgArchitectureOwnerMissing .
+rcp:msgArchitectureOwnerMissing a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagArchitectureOwnerMissing ;
+    rcp:messageTemplate "架构资产缺 owner，归属无法落到审批" .
+
+rcp:diagContractAssetIncomplete a rcp:Diagnostic ;
+    rcp:code "E211" ; rcp:slug "contract-asset-incomplete" ;
+    rdfs:label "契约资产缺 path 或 version" ; rcp:severity "error" ; rcp:enforcedBy "shacl" ;
+    rcp:defaultMessage rcp:msgContractPathMissing .
+rcp:msgContractPathMissing a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagContractAssetIncomplete ;
+    rcp:messageTemplate "契约缺 path，无法与磁盘对表" .
+rcp:msgContractVersionMissing a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagContractAssetIncomplete ;
+    rcp:messageTemplate "契约缺 version，破坏性变更无从判定" .
+
+rcp:diagWorkloadEnvironmentMissing a rcp:Diagnostic ;
+    rcp:code "E212" ; rcp:slug "workload-environment-missing" ;
+    rdfs:label "工作负载未声明所属环境" ; rcp:severity "error" ; rcp:enforcedBy "shacl" ;
+    rcp:defaultMessage rcp:msgWorkloadEnvironmentMissing .
+rcp:msgWorkloadEnvironmentMissing a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagWorkloadEnvironmentMissing ;
+    rcp:messageTemplate "工作负载未声明所属环境" .
+
+rcp:diagDependencyCycle a rcp:Diagnostic ;
+    rcp:code "E108" ; rcp:slug "dependency-cycle" ;
+    rdfs:label "依赖成环" ; rcp:severity "error" ; rcp:enforcedBy "python" ;
+    rcp:defaultMessage rcp:msgDependencyCycle .
+rcp:msgDependencyCycle a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagDependencyCycle ;
+    rcp:messageTemplate "依赖成环({graph_name}): {cycle}" .
+
+rcp:diagServiceWithoutDependents a rcp:Diagnostic ;
+    rcp:code "E109" ; rcp:slug "service-without-dependents" ;
+    rdfs:label "非入口服务入度为 0" ; rcp:severity "warn" ; rcp:enforcedBy "python" ;
+    rcp:defaultMessage rcp:msgServiceWithoutDependents .
+rcp:msgServiceWithoutDependents a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagServiceWithoutDependents ;
+    rcp:messageTemplate "{name}({kind}) 入度为 0：没有登记服务依赖它。若是备用通道请在 registry 注明用途；若是新服务则漏登记依赖方" .
+
+rcp:diagServiceUnreachable a rcp:Diagnostic ;
+    rcp:code "E110" ; rcp:slug "service-unreachable" ;
+    rdfs:label "服务从任何对外入口均不可达" ; rcp:severity "warn" ; rcp:enforcedBy "python" ;
+    rcp:defaultMessage rcp:msgServiceUnreachable .
+rcp:msgServiceUnreachable a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagServiceUnreachable ;
+    rcp:messageTemplate "{name} 从任何对外入口均不可达（入口: {entries}）" .
+
+rcp:diagCapabilityOwnerMissing a rcp:Diagnostic ;
+    rcp:code "E111" ; rcp:slug "capability-owner-missing" ;
+    rdfs:label "能力 owner 缺失或未登记" ; rcp:severity "error" ; rcp:enforcedBy "python" ;
+    rcp:defaultMessage rcp:msgCapabilityOwnerMissing .
+rcp:msgCapabilityOwnerMissing a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagCapabilityOwnerMissing ;
+    rcp:messageTemplate "能力 {capability} 未声明 owner" .
+rcp:msgCapabilityOwnerUnregistered a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagCapabilityOwnerMissing ;
+    rcp:messageTemplate "能力 {capability} 的 owner={owner} 未在 services/libraries 登记" .
+
+rcp:diagCapabilityOwnerMismatch a rcp:Diagnostic ;
+    rcp:code "E112" ; rcp:slug "capability-owner-mismatch" ;
+    rdfs:label "能力 owner 并未声明持有该能力" ; rcp:severity "error" ; rcp:enforcedBy "python" ;
+    rcp:defaultMessage rcp:msgCapabilityOwnerMismatch .
+rcp:msgCapabilityOwnerMismatch a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagCapabilityOwnerMismatch ;
+    rcp:messageTemplate "能力 {capability} 声明 owner={owner}，但 {owner} 并未声明持有该能力；实际持有者: {holders}" .
+
+rcp:diagKindIntegrity a rcp:Diagnostic ;
+    rcp:code "E113" ; rcp:slug "kind-integrity" ;
+    rdfs:label "TBox 内部悬空或缺少显式布尔属性" ; rcp:severity "error" ; rcp:enforcedBy "shacl" ;
+    rcp:defaultMessage rcp:msgKindMustBeExternalMissing .
+rcp:msgKindMustBeExternalMissing a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagKindIntegrity ;
+    rcp:messageTemplate "kind 缺布尔属性 must_be_external" .
+rcp:msgKindIsEntryMissing a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagKindIntegrity ;
+    rcp:messageTemplate "kind 缺布尔属性 is_entry" .
+rcp:msgKindRequiresPortMissing a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagKindIntegrity ;
+    rcp:messageTemplate "kind 缺布尔属性 requires_port" .
+rcp:msgKindRequiresContractMissing a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagKindIntegrity ;
+    rcp:messageTemplate "kind 缺布尔属性 requires_contract" .
+rcp:msgKindAllowedDependencyUndeclared a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagKindIntegrity ;
+    rcp:messageTemplate "allowed_depends_on_kinds 引用了未声明的种类" .
+
+rcp:diagCapabilityNameInvalid a rcp:Diagnostic ;
+    rcp:code "E114" ; rcp:slug "capability-name-invalid" ;
+    rdfs:label "能力名不符合点分小写规范" ; rcp:severity "error" ; rcp:enforcedBy "python" ;
+    rcp:defaultMessage rcp:msgCapabilityNameInvalid .
+rcp:msgCapabilityNameInvalid a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagCapabilityNameInvalid ;
+    rcp:messageTemplate "能力名 {name!r} 不符合点分小写规范（例：iam.auth）" .
+
+rcp:diagExpectedStateInvalid a rcp:Diagnostic ;
+    rcp:code "E115" ; rcp:slug "expected-state-invalid" ;
+    rdfs:label "expected 预期状态声明不合法" ; rcp:severity "error" ; rcp:enforcedBy "python" ;
+    rcp:defaultMessage rcp:msgExpectedNotMapping .
+rcp:msgExpectedNotMapping a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagExpectedStateInvalid ;
+    rcp:messageTemplate "{name} 的 expected 必须是映射" .
+rcp:msgExpectedUnknownField a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagExpectedStateInvalid ;
+    rcp:messageTemplate "{name} 的 expected 含未知字段: {unknown}" .
+rcp:msgExpectedFlagNotBoolean a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagExpectedStateInvalid ;
+    rcp:messageTemplate "{name} 的 expected.{flag} 必须是布尔值" .
+rcp:msgExpectedAuditFieldMissing a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagExpectedStateInvalid ;
+    rcp:messageTemplate "{name} 声明了预期状态，缺 {field}" .
+rcp:msgExpectedReviewDateInvalid a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagExpectedStateInvalid ;
+    rcp:messageTemplate "{name} 的 expected.review_by 不是合法日期: {value!r}" .
+
+rcp:diagExpectedStateStale a rcp:Diagnostic ;
+    rcp:code "W306" ; rcp:slug "expected-state-stale" ;
+    rdfs:label "expected 声明与事实不符" ; rcp:severity "warn" ; rcp:enforcedBy "python" ;
+    rcp:defaultMessage rcp:msgExpectedNoDependentsStale .
+rcp:msgExpectedNoDependentsStale a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagExpectedStateStale ;
+    rcp:messageTemplate "{name} 声明 expected.no_dependents（预期无依赖），但已有 {degree} 个依赖方，请移除过时声明" .
+rcp:msgExpectedUnreachableStale a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagExpectedStateStale ;
+    rcp:messageTemplate "{name} 声明 expected.unreachable（预期不可达），但已可从入口到达，请移除过时声明" .
+
+rcp:diagRelationUndeclared a rcp:Diagnostic ;
+    rcp:code "E116" ; rcp:slug "relation-undeclared" ;
+    rdfs:label "登记里的边使用了未声明的关系名" ; rcp:severity "error" ; rcp:enforcedBy "python" ;
+    rcp:defaultMessage rcp:msgRelationUndeclared .
+rcp:msgRelationUndeclared a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagRelationUndeclared ;
+    rcp:messageTemplate "关系 {name} 未在 ontology/tbox/relations.ttl 声明，出现在: {uses}" .
+
+rcp:diagRelationTargetKindInvalid a rcp:Diagnostic ;
+    rcp:code "E117" ; rcp:slug "relation-target-kind-invalid" ;
+    rdfs:label "边的目标种类不符合关系声明" ; rcp:severity "error" ; rcp:enforcedBy "python" ;
+    rcp:defaultMessage rcp:msgRelationTargetKindInvalid .
+rcp:msgRelationTargetKindInvalid a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagRelationTargetKindInvalid ;
+    rcp:messageTemplate "{source} 的 {relation} 指向 {target}（kind={kind}），该关系只允许 {allowed}" .
+
+rcp:diagRelationGraphInvalid a rcp:Diagnostic ;
+    rcp:code "E118" ; rcp:slug "relation-graph-invalid" ;
+    rdfs:label "关系未声明所属图或引用了未声明的图" ; rcp:severity "error" ; rcp:enforcedBy "python" ;
+    rcp:defaultMessage rcp:msgRelationGraphMissing .
+rcp:msgRelationGraphMissing a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagRelationGraphInvalid ;
+    rcp:messageTemplate "关系 {name} 未声明所属图" .
+rcp:msgRelationGraphUnknown a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagRelationGraphInvalid ;
+    rcp:messageTemplate "关系 {name} 引用了未声明的图: {graph_name}" .
+
+rcp:diagEnforcedRelationUnused a rcp:Diagnostic ;
+    rcp:code "W307" ; rcp:slug "enforced-relation-unused" ;
+    rdfs:label "关系标 enforced 但登记里零实例" ; rcp:severity "warn" ; rcp:enforcedBy "python" ;
+    rcp:defaultMessage rcp:msgEnforcedRelationUnused .
+rcp:msgEnforcedRelationUnused a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagEnforcedRelationUnused ;
+    rcp:messageTemplate "关系 {name} 标记 enforced，但登记里没有任何实例，该判定当前空转" .
+
+rcp:diagRelationsUnavailable a rcp:Diagnostic ;
+    rcp:code "S002" ; rcp:slug "relations-unavailable" ;
+    rdfs:label "关系层不可用，关系级判定未执行" ; rcp:severity "info" ; rcp:enforcedBy "python" ;
+    rcp:defaultMessage rcp:msgRelationsUnavailable .
+rcp:msgRelationsUnavailable a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagRelationsUnavailable ;
+    rcp:messageTemplate "缺少 ontology/tbox/relations.ttl，关系级判定未执行" .
+
+rcp:diagOntologyHeaderInvalid a rcp:Diagnostic ;
+    rcp:code "E119" ; rcp:slug "ontology-header-invalid" ;
+    rdfs:label "本体头与事实脱节" ; rcp:severity "error" ; rcp:enforcedBy "python" ;
+    rcp:defaultMessage rcp:msgOntologyHeaderUnavailable .
+rcp:msgOntologyHeaderUnavailable a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagOntologyHeaderInvalid ;
+    rcp:messageTemplate "本体头不可用：{detail}" .
+rcp:msgOntologyHeaderMissing a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagOntologyHeaderInvalid ;
+    rcp:messageTemplate "缺少本体头：tbox/schema.ttl 未声明 owl:Ontology，无法确定本体身份" .
+rcp:msgOntologyVersionMissing a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagOntologyHeaderInvalid ;
+    rcp:messageTemplate "本体头缺少 owl:versionInfo" .
+rcp:msgOntologyVersionDrift a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagOntologyHeaderInvalid ;
+    rcp:messageTemplate "本体头的 versionInfo={version} 与 checker 版本 {checker_version} 不一致：本体身份与检查器版本已漂移" .
+rcp:msgOntologyVersionIriMissing a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagOntologyHeaderInvalid ;
+    rcp:messageTemplate "本体头缺少 owl:versionIRI：外部消费者无法 pin 版本" .
+rcp:msgOntologyPartsMissing a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagOntologyHeaderInvalid ;
+    rcp:messageTemplate "本体头未用 dcterms:hasPart 声明任何文件" .
+rcp:msgOntologyPartAbsent a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagOntologyHeaderInvalid ;
+    rcp:messageTemplate "本体头声明的文件不存在：{part}" .
+rcp:msgOntologyPartOmitted a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagOntologyHeaderInvalid ;
+    rcp:messageTemplate "清单遗漏：{part} 存在于磁盘但未写进 dcterms:hasPart" .
+
+rcp:diagRedlineSpecMissing a rcp:Diagnostic ;
+    rcp:code "E301" ; rcp:slug "redline-spec-missing" ;
+    rdfs:label "红线声明但无 spec 规格" ; rcp:severity "error" ; rcp:enforcedBy "python" ;
+    rcp:defaultMessage rcp:msgRedlineSpecMissing .
+rcp:msgRedlineSpecMissing a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagRedlineSpecMissing ;
+    rcp:messageTemplate "{redline_id} 在 policy/redlines.ttl 声明，但无 spec 规格，检查器无法执行（纸面红线）" .
+
+rcp:diagRedlineSpecInvalid a rcp:Diagnostic ;
+    rcp:code "E302" ; rcp:slug "redline-spec-invalid" ;
+    rdfs:label "红线的 spec 不合法" ; rcp:severity "error" ; rcp:enforcedBy "python" ;
+    rcp:defaultMessage rcp:msgRedlineSpecTypeUnknown .
+rcp:msgRedlineSpecTypeUnknown a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagRedlineSpecInvalid ;
+    rcp:messageTemplate "{redline_id} 的 spec.type={spec_type!r} 不是已知类型；已知: {known}" .
+rcp:msgRedlineSpecFieldsMissing a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagRedlineSpecInvalid ;
+    rcp:messageTemplate "{redline_id}（{spec_type}）缺必填字段: {missing}" .
+rcp:msgRedlineSpecPatternInvalid a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagRedlineSpecInvalid ;
+    rcp:messageTemplate "{redline_id} 的 match 正则无法编译: {detail}" .
+
+rcp:diagWorkspaceIncomplete a rcp:Diagnostic ;
+    rcp:code "S001" ; rcp:slug "workspace-incomplete" ;
+    rdfs:label "跨仓检查未完整执行" ; rcp:severity "info" ; rcp:enforcedBy "python" ;
+    rcp:defaultMessage rcp:msgWorkspaceIncomplete .
+rcp:msgWorkspaceIncomplete a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagWorkspaceIncomplete ;
+    rcp:messageTemplate "跨仓检查不完整：{workspace} 下只有 {count} 个已登记仓，依赖多仓的仓布局与目录缺失方向判定视为未执行；本次仍产出 {emitted} 条仓内可见结论" .
+
+rcp:diagContractsUnavailable a rcp:Diagnostic ;
+    rcp:code "S004" ; rcp:slug "contracts-unavailable" ;
+    rdfs:label "未指定契约仓，契约文件存在性判定未执行" ; rcp:severity "info" ; rcp:enforcedBy "python" ;
+    rcp:defaultMessage rcp:msgContractsUnavailable .
+rcp:msgContractsUnavailable a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:diagContractsUnavailable ;
+    rcp:messageTemplate "未指定契约仓路径，契约文件存在性判定未执行" .
+
+# 红线特有消息；码、label、规则与严重级别仍在 redlines.ttl。
+rcp:msgExternalEntryRequired a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:RL-002 ;
+    rcp:messageTemplate "{kind_name}({kind_class}) 必须 external=true" .
+rcp:msgExternalEntryForbidden a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:RL-002 ;
+    rcp:messageTemplate "{kind_name}({kind_class}) 不得 external=true" .
+rcp:msgServiceContractRequired a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:RL-006 ;
+    rcp:messageTemplate "该种类服务必须挂契约" .
+rcp:msgServiceContractForbidden a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:RL-006 ;
+    rcp:messageTemplate "{name}({kind}) 不应挂后端契约" .
+rcp:msgContractFileMissing a rcp:DiagnosticMessage ;
+    rcp:messageFor rcp:RL-006 ;
+    rcp:messageTemplate "{name} 的契约文件不存在: {path}" .

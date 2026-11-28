@@ -12,16 +12,19 @@
 #   1. 复数参数用 RDF 列表：rcp:include ( "*.sql" )。单值用字面量。
 #      这样"单值还是列表"由图结构决定，不靠 Python 里的键名白名单猜。
 #   2. 正则里的反斜杠必须写成 \\（Turtle 无 raw string）：\\d、\\b、\\s。
-#   3. 无 spec 即纸面红线（E301）；spec.type 未知或缺必填字段即 E302。
+#   3. 无 spec 即纸面红线；spec.type 未知或缺必填字段即规格不合法。
 #   4. message 是命中时的报告模板（{rel}/{matched}/{url} 等为占位）。
 #
 # 改参数只改本文件，无需改 Python。新增一种 spec.type 才需要写执行器。
 # ─────────────────────────────────────────────────────────────────────────────
 
-rcp:RL-002 a rcp:Redline ;
+rcp:RL-002 a rcp:Redline, rcp:Diagnostic ;
     rcp:redlineId "RL-002" ;
     rcp:slug "external-entry-is-gateway" ;
     rdfs:label "对外入口唯一" ;
+    rcp:severity "error" ;
+    rcp:enforcedBy "shacl" ;
+    rcp:defaultMessage rcp:msgExternalEntryRequired ;
     rcp:rationale "边缘只暴露网关与前端；服务端口直接对外会绕过统一鉴权、路由与限流。" ;
     rcp:rule "external=true 的服务只允许 kind in [gateway, frontend]；其余服务必须 external=false。" ;
     rcp:spec [
@@ -29,10 +32,12 @@ rcp:RL-002 a rcp:Redline ;
         rcp:via "kinds.mustBeExternal"
     ] .
 
-rcp:RL-004 a rcp:Redline ;
+rcp:RL-004 a rcp:Redline, rcp:Diagnostic ;
     rcp:redlineId "RL-004" ;
     rcp:slug "ddl-only-via-dbops" ;
     rdfs:label "DDL 只能经 db-ops" ;
+    rcp:severity "error" ;
+    rcp:enforcedBy "python" ;
     rcp:rationale "表结构变更需版本化、可回滚、可审计；散落在业务仓里无法保证顺序与恢复。" ;
     rcp:rule "除 rcp-ops/migrations 外，任何仓不得包含 *.sql 的建表/改表语句。" ;
     rcp:spec [
@@ -44,10 +49,12 @@ rcp:RL-004 a rcp:Redline ;
         rcp:message "{rel} 含 DDL「{matched}」；建表/改表只允许经 db-ops 执行 {allowed} 下的迁移"
     ] .
 
-rcp:RL-005 a rcp:Redline ;
+rcp:RL-005 a rcp:Redline, rcp:Diagnostic ;
     rcp:redlineId "RL-005" ;
     rcp:slug "business-data-only-via-dataway" ;
     rdfs:label "业务读写只能经 dataway" ;
+    rcp:severity "error" ;
+    rcp:enforcedBy "python" ;
     rcp:rationale "直连数据库会让连接、权限、审计与限流全部失效。" ;
     rcp:rule "业务服务仓不得引入数据库驱动（Java 看 pom.xml，Go 看 go.mod）；数据访问只能通过 dataway 的 HTTP 契约。" ;
     rcp:spec [
@@ -65,10 +72,14 @@ rcp:RL-005 a rcp:Redline ;
         rcp:message "{repo}（{name}）的 {file} 引入数据库驱动 {group}:{artifact}；业务读写只能经 dataway 的 HTTP 契约"
     ] .
 
-rcp:RL-006 a rcp:Redline ;
+rcp:RL-006 a rcp:Redline, rcp:Diagnostic ;
     rcp:redlineId "RL-006" ;
     rcp:slug "service-must-register" ;
     rdfs:label "服务必须登记并挂契约" ;
+    rcp:severity "error" ;
+    rcp:severityWarn "warn" ;
+    rcp:enforcedBy "shacl python" ;
+    rcp:defaultMessage rcp:msgServiceContractRequired ;
     rcp:rationale "未登记的服务等于绕过契约先行，消费侧无法对表。" ;
     rcp:rule "services 中每个服务必须有非空 contract（frontend 与 meta 除外），且契约文件在仓内存在。" ;
     rcp:spec [
@@ -76,10 +87,13 @@ rcp:RL-006 a rcp:Redline ;
         rcp:via "kinds.requiresContract"
     ] .
 
-rcp:RL-007 a rcp:Redline ;
+rcp:RL-007 a rcp:Redline, rcp:Diagnostic ;
     rcp:redlineId "RL-007" ;
     rcp:slug "no-hardcoded-upstream" ;
     rdfs:label "上游地址不得写死" ;
+    rcp:severity "error" ;
+    rcp:severityOnException "warn" ;
+    rcp:enforcedBy "python" ;
     rcp:rationale "部署清单写死服务地址后，扩缩容、灰度、故障转移都要改配置并重发；消费方也无法在未知上游存在时被自动发现。" ;
     rcp:rule """rcp-ops 下的 compose 与 K8s 清单不得出现指向 internal 服务
 （registry 中 external=false）的 http(s)://<服务名>:<端口> 地址。
@@ -90,8 +104,8 @@ rcp:RL-007 a rcp:Redline ;
         rcp:include ( "*.yml" "*.yaml" ) ;
         rcp:match "https?://([a-z][a-z0-9-]*):([0-9]{2,5})" ;
         rcp:message "{rel}:{lineno} 写死上游 {url}；应经服务发现解析，或在 policy/redlines.ttl 登记例外" ;
-        rcp:messageExpired "{rel}:{lineno} 写死上游 {url}；登记的例外已于 {reviewBy} 过期，须复审" ;
-        rcp:messageExcepted "{rel} {span}写死内部服务地址（例外：{reason}；owner={owner}，复审 {reviewBy}）"
+        rcp:messageExpired "{rel}:{lineno} 写死上游 {url}；登记的例外已于 {review_by} 过期，须复审" ;
+        rcp:messageExcepted "{rel} {span}写死内部服务地址（例外：{reason}；owner={owner}，复审 {review_by}）"
     ] .
 
 # ── 例外登记 ────────────────────────────────────────────────────────────────

@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 import pytest
@@ -29,7 +30,7 @@ from checker.layout import (
     run_registry_scan,
     run_upstream_scan,
 )
-from checker.loader import SCOPE_DECLARATION, SCOPE_WORKSPACE, Finding
+from checker.loader import SCOPE_DECLARATION, SCOPE_WORKSPACE, Finding, LoadError
 
 CONCEPTS = {
     "kinds": [
@@ -227,7 +228,12 @@ def test_valid_spec_has_no_findings():
             },
             {
                 "id": "RL-004",
-                "spec": {"type": "file-scan", "include": ["*.sql"], "match": "create"},
+                "spec": {
+                    "type": "file-scan",
+                    "include": ["*.sql"],
+                    "match": "create",
+                    "message": "{rel} 含 DDL「{matched}」",
+                },
             },
             {
                 "id": "RL-005",
@@ -237,6 +243,7 @@ def test_valid_spec_has_no_findings():
                     "extract": "dependency.groupId",
                     "deny_values": ["mysql"],
                     "allow_kinds": ["data-gateway"],
+                    "message": "{repo}（{name}）的 {file} 引入数据库驱动 {group}:{artifact}",
                 },
             },
             {
@@ -246,6 +253,9 @@ def test_valid_spec_has_no_findings():
                     "include": ["*.yml"],
                     "scan_prefix": "rcp-ops/",
                     "match": "http",
+                    "message": "{rel}:{lineno} 写死上游 {url}",
+                    "message_expired": "{rel}:{lineno} 写死上游 {url}；例外已于 {review_by} 过期",
+                    "message_excepted": "{rel} {span}写死内部服务地址（例外：{reason}）",
                 },
             },
         ],
@@ -260,6 +270,7 @@ DDL_SPEC = {
     "allow_prefixes": ["rcp-ops/migrations/", "migrations/"],
     "match": r"\b(?:create|alter|drop|truncate)\s+(?:table|index|view|database|schema|unique\s+index)\b",
     "case_insensitive": True,
+    "message": "{rel} 含 DDL「{matched}」；只允许迁移目录 {allowed}",
 }
 
 JDBC_SPEC = {
@@ -276,6 +287,7 @@ JDBC_SPEC = {
         "org.mariadb.jdbc",
     ],
     "allow_kinds": ["data-gateway", "db-ops"],
+    "message": "{repo}（{name}）的 {file} 引入数据库驱动 {group}:{artifact}",
 }
 
 UPSTREAM_SPEC = {
@@ -283,6 +295,9 @@ UPSTREAM_SPEC = {
     "scan_prefix": "rcp-ops/",
     "include": ["*.yml", "*.yaml"],
     "match": r"https?://([a-z][a-z0-9-]*):(\d{2,5})",
+    "message": "{rel}:{lineno} 写死上游 {url}",
+    "message_expired": "{rel}:{lineno} 写死上游 {url}；例外已于 {review_by} 过期",
+    "message_excepted": "{rel} {span}写死内部服务地址（例外：{reason}）",
 }
 
 
@@ -499,6 +514,40 @@ def test_expired_exception_is_error(tmp_path: Path):
         UPSTREAM_SPEC, tmp_path, {"services": [service()]}, [expired], "RL-007"
     )
     assert "RL-007" in codes(findings)
+
+
+def test_real_rl007_exception_templates_use_executor_placeholders(tmp_path: Path):
+    """真实 TTL 模板必须与执行器提供的 review_by 字段一致，有效/过期分支都要覆盖。"""
+    from checker.loader import load_redlines
+
+    root = Path(__file__).resolve().parent.parent
+    spec = next(c["spec"] for c in load_redlines(root)["constraints"] if c["id"] == "RL-007")
+    _compose(tmp_path, UPSTREAM_LINE)
+    registry = {"services": [service()], "libraries": []}
+
+    active = {**EXCEPTION, "review_by": "2099-01-01"}
+    findings = run_upstream_scan(spec, tmp_path, registry, [active], "RL-007")
+    assert "RL-007" in codes(findings, level="warn")
+    assert "2099-01-01" in findings[0].message
+
+    expired = {**EXCEPTION, "review_by": "2020-01-01"}
+    findings = run_upstream_scan(spec, tmp_path, registry, [expired], "RL-007")
+    assert "RL-007" in codes(findings)
+    assert "2020-01-01" in findings[0].message
+
+
+def test_declared_scans_reject_incomplete_spec_without_key_error(tmp_path: Path):
+    redlines = {
+        "constraints": [
+            {
+                "id": "RL-004",
+                "spec": {"type": "file-scan", "include": ["*.sql"], "match": "CREATE"},
+            }
+        ],
+        "exceptions": [],
+    }
+    with pytest.raises(LoadError, match="缺必填字段: message"):
+        run_declared_scans(redlines, tmp_path, {"services": [], "libraries": []})
 
 
 def test_workspace_findings_are_marked_cross_repo(tmp_path: Path):
@@ -746,6 +795,16 @@ def _write_ontology(root: Path, *, abox_extra: str = "") -> Path:
     (root / "ontology" / "tbox").mkdir(parents=True)
     (root / "ontology" / "abox").mkdir(parents=True)
     (root / "ontology" / "policy").mkdir(parents=True)
+    (root / "ontology" / "shapes").mkdir(parents=True)
+    package_root = Path(__file__).resolve().parent.parent
+    shutil.copy2(
+        package_root / "ontology" / "policy" / "diagnostics.ttl",
+        root / "ontology" / "policy" / "diagnostics.ttl",
+    )
+    shutil.copy2(
+        package_root / "ontology" / "shapes" / "core.ttl",
+        root / "ontology" / "shapes" / "core.ttl",
+    )
     (root / "ontology" / "tbox" / "kinds.ttl").write_text(
         """@prefix rcp:  <https://risk-control.platform/ontology#> .
 @prefix owl:  <http://www.w3.org/2002/07/owl#> .
@@ -776,14 +835,9 @@ rcp:ghost a rcp:Worker, rcp:Service ;
         + abox_extra,
         encoding="utf-8",
     )
-    (root / "ontology" / "policy" / "redlines.ttl").write_text(
-        """@prefix rcp:  <https://risk-control.platform/ontology#> .
-@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
-rcp:RL-001 a rcp:Redline ;
-    rcp:redlineId "RL-001" ; rcp:slug "x" ; rdfs:label "x" ;
-    rcp:spec [ a rcp:RegistryAssert ; rcp:via "kinds.allowedDependsOn" ] .
-""",
-        encoding="utf-8",
+    shutil.copy2(
+        package_root / "ontology" / "policy" / "redlines.ttl",
+        root / "ontology" / "policy" / "redlines.ttl",
     )
     return root
 
