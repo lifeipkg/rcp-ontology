@@ -28,6 +28,7 @@ from typing import Any
 
 from rdflib import BNode, Graph, Literal, URIRef
 from rdflib.namespace import RDF, RDFS
+from rdflib.term import Node
 
 from .namespaces import RCP
 
@@ -83,7 +84,7 @@ def snake(name: str) -> str:
     return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
 
 
-def _single(g: Graph, node: URIRef, pred: URIRef, where: str) -> Any | None:
+def _single(g: Graph, node: Node, pred: URIRef, where: str) -> Any | None:
     """取功能属性的唯一值；多值即失败（RDF 层面等价于 YAML 的重复键）。"""
     values = list(g.objects(node, pred))
     if not values:
@@ -108,7 +109,7 @@ def _literal_bool(value: Any, where: str) -> bool:
     raise AboxError(f"{where} 的 external 不是布尔值: {value!r}")
 
 
-def _entity_kind(g: Graph, node: URIRef) -> tuple[str, list[str]]:
+def _entity_kind(g: Graph, node: Node) -> tuple[str, list[str]]:
     """返回 (实体类别, 种类名列表)。
 
     实体类别：``library`` / ``service``。种类名列表是 rdf:type 里除 rcp:Service、
@@ -122,7 +123,7 @@ def _entity_kind(g: Graph, node: URIRef) -> tuple[str, list[str]]:
     return "service", kinds
 
 
-def _relations_of(g: Graph, node: URIRef, where: str) -> dict[str, list[str]]:
+def _relations_of(g: Graph, node: Node, where: str) -> dict[str, list[str]]:
     """把实体上的非属性谓词读成「关系名 → 目标列表」。"""
     out: dict[str, list[str]] = {}
     for pred in set(g.predicates(node, None)):
@@ -143,7 +144,7 @@ def _relations_of(g: Graph, node: URIRef, where: str) -> dict[str, list[str]]:
     return dict(sorted(out.items()))
 
 
-def _expected_of(g: Graph, node: URIRef, where: str) -> dict[str, Any]:
+def _expected_of(g: Graph, node: Node, where: str) -> dict[str, Any]:
     value = _single(g, node, RCP.expected, where)
     if value is None:
         return {}
@@ -161,7 +162,7 @@ def _expected_of(g: Graph, node: URIRef, where: str) -> dict[str, Any]:
     return out
 
 
-def _nested_of(g: Graph, node: URIRef, pred: URIRef, where: str) -> dict[str, Any]:
+def _nested_of(g: Graph, node: Node, pred: URIRef, where: str) -> dict[str, Any]:
     """读一个内嵌结构（空白节点）为扁平映射：谓词 local name 转 snake_case。"""
     value = _single(g, node, pred, where)
     if value is None:
@@ -179,7 +180,7 @@ def _nested_of(g: Graph, node: URIRef, pred: URIRef, where: str) -> dict[str, An
     return dict(sorted(out.items()))
 
 
-def _service_entry(g: Graph, node: URIRef, kind: str) -> dict[str, Any]:
+def _service_entry(g: Graph, node: Node, kind: str) -> dict[str, Any]:
     name = _local(node)
     entry: dict[str, Any] = {"name": name, "kind": kind}
 
@@ -212,7 +213,7 @@ def _service_entry(g: Graph, node: URIRef, kind: str) -> dict[str, Any]:
     return entry
 
 
-def _library_entry(g: Graph, node: URIRef) -> dict[str, Any]:
+def _library_entry(g: Graph, node: Node) -> dict[str, Any]:
     name = _local(node)
     entry: dict[str, Any] = {"name": name}
     repo = _single(g, node, RCP.repo, name)

@@ -52,7 +52,7 @@ RULE_SPEC_TYPES: dict[str, dict[str, tuple[str, ...]]] = {
     "registry-assert": {"required": ("via",)},
     "file-scan": {"required": ("include", "match")},
     "registry-scan": {"required": ("include", "extract", "deny_values", "allow_kinds")},
-    "upstream-scan": {"required": ("include", "scan_prefix", "match", "internal_hosts")},
+    "upstream-scan": {"required": ("include", "scan_prefix", "match")},
 }
 
 # 服务 expected 预期状态声明的合法字段。expected 用于区分"有意无下游"与
@@ -68,7 +68,7 @@ def _load_relations_or_none(ontology_root: Path) -> dict[str, Any] | None:
     """读关系层真源；不可用返回 None，由 check_relations 输出 S002 明示未执行。"""
     try:
         return load_relations(ontology_root)
-    except Exception:  # noqa: BLE001 - 声明不可用时降级为"未执行"，不伪装通过
+    except loader.LoadError:  # 声明不可用时降级为"未执行"，不伪装通过
         return None
 
 
@@ -183,7 +183,7 @@ def check_rule_specs(redlines: dict[str, Any]) -> list[Finding]:
             )
             continue
 
-        spec_type = spec.get("type")
+        spec_type = str(spec.get("type") or "")
         rule = RULE_SPEC_TYPES.get(spec_type)
         if rule is None:
             findings.append(
@@ -255,7 +255,7 @@ def check_capability_ownership(
     """
     findings: list[Finding] = []
     entities = {s.get("name"): s for s in registry.get("services", [])}
-    entities.update({l.get("name"): l for l in registry.get("libraries", [])})
+    entities.update({lib.get("name"): lib for lib in registry.get("libraries", [])})
 
     implementers: dict[str, set[str]] = {}
     for name, entity in entities.items():
@@ -263,14 +263,16 @@ def check_capability_ownership(
             implementers.setdefault(cap, set()).add(name)
 
     for concept in concepts["capabilities"]:
-        cap = concept.get("name")
+        cap = str(concept.get("name") or "")
         owner = concept.get("owner")
         if not owner:
             findings.append(Finding("error", "E111", f"能力 {cap} 未声明 owner"))
             continue
         if owner not in entities:
             findings.append(
-                Finding("error", "E111", f"能力 {cap} 的 owner={owner} 未在 services/libraries 登记")
+                Finding(
+                    "error", "E111", f"能力 {cap} 的 owner={owner} 未在 services/libraries 登记"
+                )
             )
             continue
         holders = implementers.get(cap, set())
@@ -326,16 +328,12 @@ def check_expected_state(registry: dict[str, Any]) -> list[Finding]:
             )
         for flag in ("no_dependents", "unreachable"):
             if flag in expected and not isinstance(expected[flag], bool):
-                findings.append(
-                    Finding("error", "E115", f"{name} 的 expected.{flag} 必须是布尔值")
-                )
+                findings.append(Finding("error", "E115", f"{name} 的 expected.{flag} 必须是布尔值"))
         declares = bool(expected.get("no_dependents")) or bool(expected.get("unreachable"))
         if declares:
             for field in ("reason", "owner", "review_by"):
                 if not expected.get(field):
-                    findings.append(
-                        Finding("error", "E115", f"{name} 声明了预期状态，缺 {field}")
-                    )
+                    findings.append(Finding("error", "E115", f"{name} 声明了预期状态，缺 {field}"))
             if expected.get("review_by"):
                 try:
                     date.fromisoformat(str(expected["review_by"]))
@@ -386,12 +384,12 @@ def check_relations(
         if not graph_name:
             findings.append(Finding("error", "E118", f"关系 {name} 未声明所属图"))
         elif graph_name not in graphs:
-            findings.append(
-                Finding("error", "E118", f"关系 {name} 引用了未声明的图: {graph_name}")
-            )
+            findings.append(Finding("error", "E118", f"关系 {name} 引用了未声明的图: {graph_name}"))
 
     entities = {s.get("name"): s for s in registry.get("services", []) if s.get("name")}
-    entities.update({l.get("name"): l for l in registry.get("libraries", []) if l.get("name")})
+    entities.update(
+        {lib.get("name"): lib for lib in registry.get("libraries", []) if lib.get("name")}
+    )
 
     unknown: dict[str, list[str]] = {}
     counts: Counter[str] = Counter()
@@ -463,8 +461,9 @@ def check_dependency_graph(
 ) -> list[Finding]:
     """E108 成环（每张有边的图）/ E109 入度为 0 / E110 不可达（仅可达性图）。
 
-    成环在每张图上都判——构建图的双向引用同样是错误。入度与可达性只判可达性图，
-    因为这些判据回答的是"运行时还能不能到达"，部署与血缘图上问这个问题没有意义。
+    成环在每张有边的图上都判——数据图上两个服务互相引用同样是错误。入度与可达性只判
+    可达性图，因为这些判据回答的是"运行时还能不能到达"，部署与血缘图上问这个问题没有
+    意义。
     """
     findings: list[Finding] = []
     graphs = G.build_graphs(registry, relations)
@@ -525,8 +524,10 @@ def check_dependency_graph(
             )
 
         # E109：非入口且入度为 0。命中"预期无下游"声明且未过期则静默，否则告警。
-        if degree == 0 and not is_entry and not (
-            expected.get("no_dependents") and not _expected_expired(expected, today)
+        if (
+            degree == 0
+            and not is_entry
+            and not (expected.get("no_dependents") and not _expected_expired(expected, today))
         ):
             findings.append(
                 Finding(
@@ -564,11 +565,9 @@ def _count_repos(workspace_root: Path, registry: dict[str, Any]) -> int:
     if not workspace_root.is_dir():
         return 0
     repos = {s.get("repo") for s in registry.get("services", [])}
-    repos |= {l.get("repo") for l in registry.get("libraries", [])}
+    repos |= {lib.get("repo") for lib in registry.get("libraries", [])}
     return sum(
-        1
-        for p in workspace_root.iterdir()
-        if p.is_dir() and p.name in repos and not is_worktree(p)
+        1 for p in workspace_root.iterdir() if p.is_dir() and p.name in repos and not is_worktree(p)
     )
 
 
@@ -587,7 +586,7 @@ def check_repo_registration(
         return findings
 
     repos = {s.get("repo") for s in registry.get("services", [])}
-    repos |= {l.get("repo") for l in registry.get("libraries", [])}
+    repos |= {lib.get("repo") for lib in registry.get("libraries", [])}
 
     on_disk = {
         p.name
@@ -696,9 +695,7 @@ def check_ontology_header(ontology_root: Path) -> list[Finding]:
 
     declared = set(header.get("parts") or [])
     if not declared:
-        findings.append(
-            Finding("error", "E119", "本体头未用 dcterms:hasPart 声明任何文件")
-        )
+        findings.append(Finding("error", "E119", "本体头未用 dcterms:hasPart 声明任何文件"))
         return findings
 
     base = loader.ontology_root(ontology_root)
@@ -748,7 +745,6 @@ def check_declarations(
     concepts = load_concepts(ontology_root)
     redlines = load_redlines(ontology_root)
     relations = _load_relations_or_none(ontology_root)
-    scope_root = workspace_root or Path(ontology_root).resolve().parent
 
     findings: list[Finding] = []
     findings += check_ontology_header(ontology_root)

@@ -2,7 +2,7 @@
 
 本仓没有"唯一一种格式"，只有"每一层只有一个目录"：
 
-    ontology/tbox/     概念 —— 存在什么（种类、能力、决策、关系、术语）
+    ontology/tbox/     概念 —— 存在什么（种类、能力、关系、术语）
     ontology/abox/     实例 —— 本平台登记了什么（服务、库、边、平台配置）
     ontology/policy/   规则 —— 什么算违规（红线与例外）
     ontology/shapes/   约束 —— 图形状（SHACL）
@@ -16,7 +16,7 @@
 的还原，检查层一行不改。
 
 严格性：RDF 允许一个属性多值，所以功能属性（port/repo/owner/external/health/
-artifact、kind 的四个布尔、决策分值、能力归属）的多值由 ``abox`` / ``tbox`` 在
+artifact、kind 的四个布尔、能力归属）的多值由 ``abox`` / ``tbox`` 在
 装载期显式报错 —— 这是原 YAML "重复键即失败"的等价护栏，不能因为换格式就丢掉。
 """
 
@@ -28,7 +28,7 @@ from typing import Any
 
 from rdflib import DCTERMS, OWL, RDF, RDFS, Graph
 
-__version__ = "3.2.0"
+from ._version import __version__ as __version__
 
 # 各层的目录名（相对本体仓根的 ontology/）。
 ONTOLOGY_DIR = "ontology"
@@ -123,7 +123,7 @@ def load_registry(root: Path) -> dict[str, Any]:
 
     graph, files = parse_layer(root, ABOX_DIR)
     try:
-        data = parse_abox(graph, ", ".join(p.name for p in files))
+        data: dict[str, Any] = parse_abox(graph, ", ".join(p.name for p in files))
     except AboxError as exc:
         raise LoadError(str(exc)) from exc
     data.setdefault("services", [])
@@ -136,16 +136,16 @@ def load_registry(root: Path) -> dict[str, Any]:
 
 
 def load_concepts(root: Path) -> dict[str, Any]:
-    """读 TBox 层（tbox/）：种类、能力、决策、术语，并附上原图。
+    """读 TBox 层（tbox/）：种类、能力、术语，并附上原图。
 
     原图一并返回，是因为导出与 SHACL 验证需要 TBox 的三元组本身（类声明、行为属性、
-    能力与决策个体）—— 有了它，导出器不必再从字典反向合成一遍同样的三元组。
+    能力个体）—— 有了它，导出器不必再从字典反向合成一遍同样的三元组。
     """
     from .tbox import TboxError, parse_tbox
 
     graph, files = parse_layer(root, TBOX_DIR)
     try:
-        data = parse_tbox(graph, ", ".join(p.name for p in files))
+        data: dict[str, Any] = parse_tbox(graph, ", ".join(p.name for p in files))
     except TboxError as exc:
         raise LoadError(str(exc)) from exc
     data["tbox_graph"] = graph
@@ -200,12 +200,14 @@ def load_header(root: Path) -> dict[str, Any]:
     graph, files = parse_layer(root, TBOX_DIR)
     source = ", ".join(p.name for p in files)
 
-    subjects = sorted(graph.subjects(RDF.type, OWL.Ontology))
+    subjects = sorted(graph.subjects(RDF.type, OWL.Ontology), key=str)
     if not subjects:
         return {"iri": None, "label": None, "version_info": None, "version_iri": None, "parts": []}
     if len(subjects) > 1:
         names = ", ".join(str(s) for s in subjects)
-        raise LoadError(f"{source} 声明了 {len(subjects)} 个 owl:Ontology（{names}），本体只能有一个身份")
+        raise LoadError(
+            f"{source} 声明了 {len(subjects)} 个 owl:Ontology（{names}），本体只能有一个身份"
+        )
     iri = subjects[0]
 
     def _single(predicate, field_name: str) -> str | None:

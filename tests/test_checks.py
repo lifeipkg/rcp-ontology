@@ -8,7 +8,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-import yaml
 
 from checker.checks import (
     check_capability_ownership,
@@ -30,22 +29,42 @@ from checker.layout import (
     run_registry_scan,
     run_upstream_scan,
 )
-from checker.loader import Finding, SCOPE_DECLARATION, SCOPE_WORKSPACE
+from checker.loader import SCOPE_DECLARATION, SCOPE_WORKSPACE, Finding
 
 CONCEPTS = {
     "kinds": [
-        {"name": "gateway", "must_be_external": True, "is_entry": True,
-         "requires_port": True, "requires_contract": True,
-         "allowed_depends_on_kinds": ["worker"]},
-        {"name": "worker", "must_be_external": False, "is_entry": False,
-         "requires_port": True, "requires_contract": True,
-         "allowed_depends_on_kinds": []},
-        {"name": "frontend", "must_be_external": True, "is_entry": True,
-         "requires_port": True, "requires_contract": False,
-         "allowed_depends_on_kinds": ["gateway"]},
-        {"name": "meta", "must_be_external": False, "is_entry": True,
-         "requires_port": False, "requires_contract": False,
-         "allowed_depends_on_kinds": []},
+        {
+            "name": "gateway",
+            "must_be_external": True,
+            "is_entry": True,
+            "requires_port": True,
+            "requires_contract": True,
+            "allowed_depends_on_kinds": ["worker"],
+        },
+        {
+            "name": "worker",
+            "must_be_external": False,
+            "is_entry": False,
+            "requires_port": True,
+            "requires_contract": True,
+            "allowed_depends_on_kinds": [],
+        },
+        {
+            "name": "frontend",
+            "must_be_external": True,
+            "is_entry": True,
+            "requires_port": True,
+            "requires_contract": False,
+            "allowed_depends_on_kinds": ["gateway"],
+        },
+        {
+            "name": "meta",
+            "must_be_external": False,
+            "is_entry": True,
+            "requires_port": False,
+            "requires_contract": False,
+            "allowed_depends_on_kinds": [],
+        },
     ],
     "capabilities": [
         {"name": "api.relay", "owner": "api-gateway"},
@@ -141,12 +160,16 @@ def test_frontend_without_contracts_is_fine(tmp_path: Path):
     assert check_contracts_exist(tmp_path, {"services": [web]}, CONCEPTS) == []
 
 
-
-
 DATAWAY = {
-    "name": "dataway", "repo": "rcp-dataway", "kind": "data-gateway", "port": 8090,
-    "external": False, "owner": "platform", "capabilities": [],
-    "depends_on": [], "contracts": ["contracts/openapi/dataway.yaml"],
+    "name": "dataway",
+    "repo": "rcp-dataway",
+    "kind": "data-gateway",
+    "port": 8090,
+    "external": False,
+    "owner": "platform",
+    "capabilities": [],
+    "depends_on": [],
+    "contracts": ["contracts/openapi/dataway.yaml"],
 }
 
 
@@ -170,13 +193,18 @@ def test_spec_unknown_type_is_error():
 
 
 def test_spec_missing_required_field_is_error():
-    redlines = {"constraints": [{"id": "RL-900", "spec": {"type": "file-scan", "include": ["*.sql"]}}], "exceptions": []}
+    redlines = {
+        "constraints": [{"id": "RL-900", "spec": {"type": "file-scan", "include": ["*.sql"]}}],
+        "exceptions": [],
+    }
     assert "E302" in codes(check_rule_specs(redlines))
 
 
 def test_spec_bad_regex_is_error():
     redlines = {
-        "constraints": [{"id": "RL-004", "spec": {"type": "file-scan", "include": ["*.sql"], "match": "("}}],
+        "constraints": [
+            {"id": "RL-004", "spec": {"type": "file-scan", "include": ["*.sql"], "match": "("}}
+        ],
         "exceptions": [],
     }
     assert "E302" in codes(check_rule_specs(redlines))
@@ -193,10 +221,33 @@ def test_file_scan_without_match_is_error():
 def test_valid_spec_has_no_findings():
     redlines = {
         "constraints": [
-            {"id": "RL-900", "spec": {"type": "registry-assert", "via": "kinds.allowed_depends_on_kinds"}},
-            {"id": "RL-004", "spec": {"type": "file-scan", "include": ["*.sql"], "match": "create"}},
-            {"id": "RL-005", "spec": {"type": "registry-scan", "include": ["pom.xml"], "extract": "dependency.groupId", "deny_values": ["mysql"], "allow_kinds": ["data-gateway"]}},
-            {"id": "RL-007", "spec": {"type": "upstream-scan", "include": ["*.yml"], "scan_prefix": "rcp-ops/", "match": "http", "internal_hosts": {"from": "registry"}}},
+            {
+                "id": "RL-900",
+                "spec": {"type": "registry-assert", "via": "kinds.allowed_depends_on_kinds"},
+            },
+            {
+                "id": "RL-004",
+                "spec": {"type": "file-scan", "include": ["*.sql"], "match": "create"},
+            },
+            {
+                "id": "RL-005",
+                "spec": {
+                    "type": "registry-scan",
+                    "include": ["pom.xml"],
+                    "extract": "dependency.groupId",
+                    "deny_values": ["mysql"],
+                    "allow_kinds": ["data-gateway"],
+                },
+            },
+            {
+                "id": "RL-007",
+                "spec": {
+                    "type": "upstream-scan",
+                    "include": ["*.yml"],
+                    "scan_prefix": "rcp-ops/",
+                    "match": "http",
+                },
+            },
         ],
         "exceptions": [],
     }
@@ -216,8 +267,13 @@ JDBC_SPEC = {
     "include": ["pom.xml"],
     "extract": "dependency.groupId",
     "deny_values": [
-        "mysql", "com.mysql", "com.mysql.jdbc", "org.postgresql",
-        "com.h2database", "com.oracle.database.jdbc", "org.mariadb.jdbc",
+        "mysql",
+        "com.mysql",
+        "com.mysql.jdbc",
+        "org.postgresql",
+        "com.h2database",
+        "com.oracle.database.jdbc",
+        "org.mariadb.jdbc",
     ],
     "allow_kinds": ["data-gateway", "db-ops"],
 }
@@ -227,7 +283,6 @@ UPSTREAM_SPEC = {
     "scan_prefix": "rcp-ops/",
     "include": ["*.yml", "*.yaml"],
     "match": r"https?://([a-z][a-z0-9-]*):(\d{2,5})",
-    "internal_hosts": {"from": "registry", "where": "external == false"},
 }
 
 
@@ -282,7 +337,10 @@ def test_jdbc_driver_in_data_gateway_is_allowed(tmp_path: Path):
     repo = tmp_path / "rcp-dataway"
     repo.mkdir()
     (repo / "pom.xml").write_text(_pom_with("com.mysql", "mysql-connector-j"), encoding="utf-8")
-    assert run_registry_scan(JDBC_SPEC, tmp_path, {"services": [DATAWAY], "libraries": []}, "RL-005") == []
+    assert (
+        run_registry_scan(JDBC_SPEC, tmp_path, {"services": [DATAWAY], "libraries": []}, "RL-005")
+        == []
+    )
 
 
 # Go 版 IAM 引入后，RL-005 必须同时覆盖 go.mod；只扫 pom.xml 会给 Go 服务假绿灯。
@@ -291,8 +349,11 @@ GO_SPEC = {
     "include": ["pom.xml", "go.mod"],
     "extract": "dependency.groupId",
     "deny_values": [
-        "org.postgresql", "github.com/jackc/pgx", "github.com/jackc/pgx/v5",
-        "github.com/lib/pq", "github.com/go-sql-driver/mysql",
+        "org.postgresql",
+        "github.com/jackc/pgx",
+        "github.com/jackc/pgx/v5",
+        "github.com/lib/pq",
+        "github.com/go-sql-driver/mysql",
     ],
     "allow_kinds": ["data-gateway", "db-ops"],
     "message": "{repo}（{name}）的 {file} 引入数据库驱动 {group}:{artifact}",
@@ -338,7 +399,10 @@ def test_go_db_driver_in_data_gateway_is_allowed(tmp_path: Path):
     repo = tmp_path / "rcp-dataway"
     repo.mkdir()
     (repo / "go.mod").write_text(DIRTY_GOMOD, encoding="utf-8")
-    assert run_registry_scan(GO_SPEC, tmp_path, {"services": [DATAWAY], "libraries": []}, "RL-005") == []
+    assert (
+        run_registry_scan(GO_SPEC, tmp_path, {"services": [DATAWAY], "libraries": []}, "RL-005")
+        == []
+    )
 
 
 def test_pom_and_gomod_are_both_scanned(tmp_path: Path):
@@ -347,7 +411,9 @@ def test_pom_and_gomod_are_both_scanned(tmp_path: Path):
     repo.mkdir()
     (repo / "pom.xml").write_text(_pom_with("org.postgresql", "postgresql"), encoding="utf-8")
     (repo / "go.mod").write_text(DIRTY_GOMOD, encoding="utf-8")
-    findings = run_registry_scan(GO_SPEC, tmp_path, {"services": [service()], "libraries": []}, "RL-005")
+    findings = run_registry_scan(
+        GO_SPEC, tmp_path, {"services": [service()], "libraries": []}, "RL-005"
+    )
     assert len(findings) == 2
     messages = " ".join(f.message for f in findings)
     assert "pom.xml" in messages and "go.mod" in messages
@@ -407,7 +473,9 @@ def test_external_service_address_is_not_checked(tmp_path: Path):
 
 def test_registered_exception_downgrades_to_warning(tmp_path: Path):
     _compose(tmp_path, UPSTREAM_LINE)
-    findings = run_upstream_scan(UPSTREAM_SPEC, tmp_path, {"services": [service()]}, [EXCEPTION], "RL-007")
+    findings = run_upstream_scan(
+        UPSTREAM_SPEC, tmp_path, {"services": [service()]}, [EXCEPTION], "RL-007"
+    )
     assert not codes(findings)
     assert "RL-007" in codes(findings, level="warn")
 
@@ -415,8 +483,11 @@ def test_registered_exception_downgrades_to_warning(tmp_path: Path):
 def test_exception_without_scope_match_still_errors(tmp_path: Path):
     _compose(tmp_path, "      X: http://service-b:8082")
     findings = run_upstream_scan(
-        UPSTREAM_SPEC, tmp_path,
-        {"services": [service(name="service-b", port=8082)]}, [EXCEPTION], "RL-007",
+        UPSTREAM_SPEC,
+        tmp_path,
+        {"services": [service(name="service-b", port=8082)]},
+        [EXCEPTION],
+        "RL-007",
     )
     assert "RL-007" in codes(findings)
 
@@ -424,7 +495,9 @@ def test_exception_without_scope_match_still_errors(tmp_path: Path):
 def test_expired_exception_is_error(tmp_path: Path):
     _compose(tmp_path, UPSTREAM_LINE)
     expired = {**EXCEPTION, "review_by": "2020-01-01"}
-    findings = run_upstream_scan(UPSTREAM_SPEC, tmp_path, {"services": [service()]}, [expired], "RL-007")
+    findings = run_upstream_scan(
+        UPSTREAM_SPEC, tmp_path, {"services": [service()]}, [expired], "RL-007"
+    )
     assert "RL-007" in codes(findings)
 
 
@@ -442,10 +515,15 @@ def test_new_file_scan_rule_runs_without_python_change(tmp_path: Path):
     (tmp_path / "app" / "notes.txt").write_text("do not put secrets here", encoding="utf-8")
     redlines = {
         "constraints": [
-            {"id": "RL-099", "spec": {
-                "type": "file-scan", "include": ["*.txt"],
-                "match": "secrets", "message": "{rel} 含敏感词「{matched}」",
-            }},
+            {
+                "id": "RL-099",
+                "spec": {
+                    "type": "file-scan",
+                    "include": ["*.txt"],
+                    "match": "secrets",
+                    "message": "{rel} 含敏感词「{matched}」",
+                },
+            },
         ],
         "exceptions": [],
     }
@@ -536,8 +614,9 @@ def test_expected_state_suppresses_e109_and_e110():
 
 
 def test_expired_expected_state_restores_warning():
-    lonely = service(name="dataway", port=8090, capabilities=[],
-                     expected=_expected(review_by="2020-01-01"))
+    lonely = service(
+        name="dataway", port=8090, capabilities=[], expected=_expected(review_by="2020-01-01")
+    )
     findings = check_dependency_graph({"services": [gateway(), lonely]}, CONCEPTS)
     assert "E109" in codes(findings, level="warn")
     assert "E110" in codes(findings, level="warn")
@@ -587,23 +666,19 @@ def test_valid_expected_state_has_no_findings():
 
 
 def test_capability_owner_must_be_registered():
-    concepts = {"capabilities": [{"name": "api.relay", "owner": "ghost"}],
-                "kinds": []}
+    concepts = {"capabilities": [{"name": "api.relay", "owner": "ghost"}], "kinds": []}
     findings = check_capability_ownership({"services": [gateway()]}, concepts)
     assert "E111" in codes(findings)
 
 
 def test_capability_owner_must_actually_hold_it():
-    concepts = {"capabilities": [{"name": "api.relay", "owner": "service-a"}],
-                "kinds": []}
+    concepts = {"capabilities": [{"name": "api.relay", "owner": "service-a"}], "kinds": []}
     findings = check_capability_ownership({"services": [gateway(), service()]}, concepts)
     assert "E112" in codes(findings)
 
 
 def test_capability_ownership_closed_for_real_shape():
-    findings = check_capability_ownership(
-        {"services": [gateway(), service()]}, CONCEPTS
-    )
+    findings = check_capability_ownership({"services": [gateway(), service()]}, CONCEPTS)
     assert findings == []
 
 
@@ -637,11 +712,12 @@ def test_real_contracts_repo_is_closed():
     """
     import os
 
-    contracts = Path(os.environ.get("RCP_CONTRACTS")
-                     or Path(__file__).resolve().parent.parent.parent / "rcp-contracts")
+    contracts = Path(
+        os.environ.get("RCP_CONTRACTS")
+        or Path(__file__).resolve().parent.parent.parent / "rcp-contracts"
+    )
     workspace = Path(os.environ.get("RCP_WORKSPACE") or contracts.parent)
-    ontology = Path(os.environ.get("RCP_ONTOLOGY")
-                    or Path(__file__).resolve().parent.parent)
+    ontology = Path(os.environ.get("RCP_ONTOLOGY") or Path(__file__).resolve().parent.parent)
     if not (ontology / "ontology").is_dir():
         pytest.skip("工作区无本体仓，跳过集成检查")
     from checker.checks import check_all
@@ -746,7 +822,9 @@ def _write_header(
     schema = base / "tbox" / "schema.ttl"
     if not schema.is_file():
         # 先落个占位，让下面的磁盘扫描能把它算进 parts
-        schema.write_text("@prefix rcp: <https://risk-control.platform/ontology#> .\n", encoding="utf-8")
+        schema.write_text(
+            "@prefix rcp: <https://risk-control.platform/ontology#> .\n", encoding="utf-8"
+        )
 
     if parts is None:
         found: list[str] = []
@@ -861,7 +939,7 @@ def test_header_split_across_files_is_error(tmp_path: Path):
     root = _write_ontology(tmp_path)
     _write_header(root)
     (tmp_path / "ontology" / "tbox" / "other.ttl").write_text(
-        '@prefix owl: <http://www.w3.org/2002/07/owl#> .\n'
+        "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n"
         '<https://risk-control.platform/ontology> owl:versionInfo "9.9.9" .\n',
         encoding="utf-8",
     )

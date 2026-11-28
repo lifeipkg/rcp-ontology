@@ -7,7 +7,7 @@
 - RL-007 部署清单不得写死内部服务的上游地址（upstream-scan）
 
 本模块是"规则解释器"：执行参数（include / match / denyValues / allowPrefixes /
-scanPrefix / internalHosts / message 模板）全部来自 policy/redlines.ttl 的 spec 声明，
+scanPrefix / message 模板）全部来自 policy/redlines.ttl 的 spec 声明，
 这里不硬编码任何红线参数。新增或调整一条红线只需改 policy/redlines.ttl。
 
 边界：只做文本与结构判定，不解析 Java 语义、不连集群、不判断"能否运行"。
@@ -18,10 +18,12 @@ from __future__ import annotations
 
 import os
 import re
+import xml.etree.ElementTree as ET
+from collections.abc import Iterable, Iterator
 from datetime import date
 from fnmatch import fnmatch
 from pathlib import Path
-from typing import Any, Iterable, Iterator
+from typing import Any
 
 from .loader import Finding
 
@@ -37,13 +39,6 @@ PRUNED_DIRS = {
     "build",
     "__pycache__",
 }
-
-# pom.xml 依赖抽取的实现细节：这三个正则是"如何解析 pom"的固定机制，不是
-# "该禁哪些 groupId"的规则参数——后者在 spec 的 deny_values 里。
-# spec 里的 extract: dependency.groupId 即指此抽取。
-DEPENDENCY_BLOCK = re.compile(r"<dependency>(.*?)</dependency>", re.S)
-GROUP_ID = re.compile(r"<groupId>\s*([^<\s]+)\s*</groupId>")
-ARTIFACT_ID = re.compile(r"<artifactId>\s*([^<\s]+)\s*</artifactId>")
 
 # go.mod 依赖抽取：require 单行与 require ( ... ) 块都覆盖。
 # 模块路径须含域名点号与斜杠（github.com/jackc/pgx/v5），避免把 go 版本行、
@@ -80,9 +75,7 @@ def _walk(root: Path, suffixes: tuple[str, ...]) -> Iterator[Path]:
         return
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         dirnames[:] = sorted(
-            d
-            for d in dirnames
-            if d not in PRUNED_DIRS and not is_worktree(Path(dirpath) / d)
+            d for d in dirnames if d not in PRUNED_DIRS and not is_worktree(Path(dirpath) / d)
         )
         for filename in sorted(filenames):
             if os.path.splitext(filename)[1] in suffixes:
@@ -142,11 +135,27 @@ def run_file_scan(
     return findings
 
 
+def _xml_local(tag: str) -> str:
+    """去掉 XML 命名空间，只留元素本地名。"""
+    return tag.rsplit("}", 1)[-1]
+
+
 def _dependencies(pom_text: str) -> Iterator[tuple[str, str]]:
-    for block in DEPENDENCY_BLOCK.findall(pom_text):
-        group = GROUP_ID.search(block)
-        artifact = ARTIFACT_ID.search(block)
-        yield (group.group(1) if group else "", artifact.group(1) if artifact else "")
+    """用 ElementTree 抽 Maven 依赖，不靠正则切 XML。"""
+    try:
+        root = ET.fromstring(pom_text)
+    except ET.ParseError:
+        return
+    for dependency in (node for node in root.iter() if _xml_local(node.tag) == "dependency"):
+        group, artifact = "", ""
+        for child in dependency:
+            name = _xml_local(child.tag)
+            if name == "groupId":
+                group = (child.text or "").strip()
+            elif name == "artifactId":
+                artifact = (child.text or "").strip()
+        if group or artifact:
+            yield group, artifact
 
 
 def _go_requires(gomod_text: str) -> Iterator[tuple[str, str]]:
@@ -185,10 +194,7 @@ def run_registry_scan(
     allowed_kinds = set(spec.get("allow_kinds") or [])
     deny = set(spec.get("deny_values") or [])
     filenames = list(spec.get("include") or ["pom.xml"])
-    template = (
-        spec.get("message")
-        or "{repo}（{name}）命中禁用依赖 {group}:{artifact}"
-    )
+    template = spec.get("message") or "{repo}（{name}）命中禁用依赖 {group}:{artifact}"
 
     allowed_repos = {
         service.get("repo")
@@ -201,8 +207,7 @@ def run_registry_scan(
         if service.get("kind") not in allowed_kinds
     ]
     targets += [
-        (library.get("repo"), library.get("name"))
-        for library in registry.get("libraries", [])
+        (library.get("repo"), library.get("name")) for library in registry.get("libraries", [])
     ]
 
     for repo, name in targets:
@@ -221,8 +226,11 @@ def run_registry_scan(
                             "error",
                             redline_id,
                             template.format(
-                                repo=repo, name=name, file=filename,
-                                group=group, artifact=artifact,
+                                repo=repo,
+                                name=name,
+                                file=filename,
+                                group=group,
+                                artifact=artifact,
                             ),
                         )
                     )
@@ -274,7 +282,8 @@ def run_upstream_scan(
     """upstream-scan：扫 scan_prefix 下的清单，匹配 host:port，内部地址写死即报。
 
     登记例外降级为 warn（按 (文件, 例外) 聚合为一条），review_by 过期恢复为 error。
-    执行参数：scan_prefix / include / match / internal_hosts / message 模板。
+    执行参数：scan_prefix / include / match / message 模板。内部地址集合取自
+    registry 中 ``external`` 为假的服名，规则文本不再重复声明。
     """
     findings: list[Finding] = []
     exceptions = [e for e in exceptions if e.get("redline") == redline_id]
@@ -334,9 +343,7 @@ def run_upstream_scan(
                     )
                 else:
                     key = (rel, id(exception))
-                    entry = excepted.setdefault(
-                        key, {"exception": exception, "lines": []}
-                    )
+                    entry = excepted.setdefault(key, {"exception": exception, "lines": []})
                     entry["lines"].append(lineno)
 
     for (rel, _), entry in sorted(excepted.items()):
@@ -383,7 +390,5 @@ def run_declared_scans(
         elif spec_type == "registry-scan":
             findings += run_registry_scan(spec, workspace, registry, redline_id)
         elif spec_type == "upstream-scan":
-            findings += run_upstream_scan(
-                spec, workspace, registry, exceptions, redline_id
-            )
+            findings += run_upstream_scan(spec, workspace, registry, exceptions, redline_id)
     return findings

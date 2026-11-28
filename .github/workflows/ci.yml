@@ -5,6 +5,13 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ontology-${{ github.ref }}
+  cancel-in-progress: true
+
 # CI 的目录布局与本地工作区不同：本地是 <ws>/rcp-ontology 与 <ws>/rcp-contracts 兄弟并列，
 # CI 是 <github.workspace>/rcp-contracts 内嵌。测试的默认路径按本地布局推导，因此这里
 # 用环境变量显式指定契约仓位置，避免两条判据在 CI 里错位成「契约文件不存在」。
@@ -16,11 +23,14 @@ env:
 jobs:
   check:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
     steps:
       - uses: actions/checkout@v4
 
-      # 契约仓只提供 OpenAPI 与生成的决策 schema；声明真源在本仓 ontology/。
-      # 单仓 CI 里 RL-003 的 rcp-core 对端不在，检查器会输出 S003 说明未比对。
+      # 契约仓只提供 OpenAPI；声明真源在本仓 ontology/。
       - name: 检出契约仓
         uses: actions/checkout@v4
         with:
@@ -29,13 +39,23 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
 
       - name: 安装依赖
-        run: python -m pip install -r requirements.txt
+        run: python -m pip install -e ".[dev]"
+
+      - name: 静态检查
+        run: |
+          python -m ruff check .
+          python -m ruff format --check .
+          python -m mypy checker
 
       - name: 单元测试（含每条红线的反例）
         run: python -m pytest -q
 
       - name: 一致性检查
-        run: python checker/cli.py check --contracts rcp-contracts
+        run: |
+          python -m checker check --contracts rcp-contracts
+          python -m checker shacl

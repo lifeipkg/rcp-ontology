@@ -87,8 +87,7 @@ rcp:KindIntegrityShape a sh:NodeShape ;
 # LifecycleState 是词汇不是资产，不进 targetClass。
 rcp:ArchAssetOwnerShape a sh:NodeShape ;
     sh:targetClass rcp:Team, rcp:Contract, rcp:Table, rcp:Datastore, rcp:Workload,
-                   rcp:Pipeline, rcp:Gate, rcp:Environment, rcp:Namespace, rcp:TrustBoundary,
-                   rcp:Component ;
+                   rcp:Pipeline, rcp:Gate, rcp:Environment, rcp:Namespace, rcp:TrustBoundary ;
     sh:property [
         sh:path rcp:owner ;
         sh:minCount 1 ;
@@ -122,20 +121,4 @@ rcp:WorkloadPlacementShape a sh:NodeShape ;
         sh:minCount 1 ;
         sh:class rcp:Environment ;
         sh:message "E212: 工作负载未声明所属环境" ;
-    ] .
-
-# ---- E213：ADR 必须带决策与决策日期 ----
-# 空 ADR 只是标题，撑不起「红线的出处」。当前无实例，形状空转即正确行为。
-rcp:AdrShape a sh:NodeShape ;
-    sh:targetClass rcp:Adr ;
-    sh:property [
-        sh:path rcp:decision ;
-        sh:minCount 1 ;
-        sh:datatype xsd:string ;
-        sh:message "E213: ADR 缺 decision 正文" ;
-    ] , [
-        sh:path rcp:decidedOn ;
-        sh:minCount 1 ;
-        sh:datatype xsd:date ;
-        sh:message "E213: ADR 缺 decidedOn 日期" ;
     ] .

@@ -1,9 +1,9 @@
-@prefix rcp:  <https://risk-control.platform/ontology#> .
-@prefix owl:  <http://www.w3.org/2002/07/owl#> .
-@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
-@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
-@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
 @prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix rcp:  <https://risk-control.platform/ontology#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 本体骨架：本平台世界里有哪些"类"，类之间用哪些"属性"相连。
@@ -11,7 +11,12 @@
 # 这一层只声明词汇（TBox 的元层），不放任何实例。实例在 tbox/ 的其余文件与 abox/。
 # 判据：一个谓词若没有在这里声明 domain/range，它就不是平台词汇，而是拼错。
 #
-# 本体分五层，目录即层名：
+# 裁剪原则（4.0.0 起）：只保留「已有实例」或「被检查器/导出器消费」的词汇。
+# 没有实例、没有执行路径的类与关系直接从 TBox 删除；它们可以随真实需求再加回来。
+# 元模型（Service / Library / Kind / Capability / Term / RelationKind / Redline /
+# 规格类型）不适用此条 —— 检查器的语义依赖它们，即使当前没有实例。
+#
+# 本体分四层，目录即层名：
 #   tbox/    概念 —— 存在什么（种类、能力、关系、术语）
 #   abox/    实例 —— 本平台登记了什么（服务、库、边、平台配置）
 #   policy/  规则 —— 什么算违规（红线与例外）
@@ -32,8 +37,8 @@
 <https://risk-control.platform/ontology>
     a owl:Ontology ;
     rdfs:label "平台本体" ;
-    owl:versionInfo "3.2.0" ;
-    owl:versionIRI <https://risk-control.platform/ontology/3.2.0> ;
+    owl:versionInfo "4.0.0" ;
+    owl:versionIRI <https://risk-control.platform/ontology/4.0.0> ;
     dcterms:hasPart
         "tbox/schema.ttl" ,
         "tbox/kinds.ttl" ,
@@ -53,7 +58,7 @@
     schema.ttl        类与属性的词汇层（本体的骨架，含本体头）
     kinds.ttl         服务种类及其五个行为属性
     capabilities.ttl  能力立名与归属
-    architecture.ttl  架构层概念：归属、交付资产、数据资产、运行面、决策与生命周期
+    architecture.ttl  架构层概念：归属、交付资产、数据资产、运行面、生命周期
     relations.ttl     关系种类、分域图与端点约束
     terms.ttl         业务术语与概念的对应
 
@@ -88,17 +93,6 @@ rcp:Kind        a owl:Class ; rdfs:label "种类" ;
 
 rcp:Capability  a owl:Class ; rdfs:label "能力" ;
                 rdfs:comment "可被服务或库实现的功能单元，owner 由 rcp:implementedBy 唯一确定。" .
-
-# 租户与授权：运行时数据的形状，不是登记实例。三者都是 IAM 的领域概念，
-# 不构成服务种类（rcp:Kind），因此不进 kinds.ttl、也不挂 allowsDependsOn。
-rcp:Tenant      a owl:Class ; rdfs:label "租户" ;
-                rdfs:comment "数据与权限的隔离边界。用户、会话、角色均归属单一租户，跨租户不共享账号。" .
-
-rcp:Role        a owl:Class ; rdfs:label "角色" ;
-                rdfs:comment "租户内的一组权限绑定名。内置 ADMIN / OPERATOR / VIEWER 由平台预置，租户可自定义角色。" .
-
-rcp:Permission  a owl:Class ; rdfs:label "权限码" ;
-                rdfs:comment "平台预置的「域:动作」授权词（如 iam:users）。租户只能把权限码组进角色，不能自建权限码。" .
 
 rcp:Term        a owl:Class ; rdfs:label "术语" ;
                 rdfs:comment "业务叫法与概念的对应关系。立名先于实现。" .
@@ -135,8 +129,8 @@ rcp:ServiceDiscovery a owl:Class ; rdfs:label "服务发现配置" .
 
 # ── 属性：对象属性 ───────────────────────────────────────────────────────────
 
-# 可达性汇总边。由导出器从 calls/publishes/subscribes 物化（见 tbox/relations.ttl），
-# 真源里不写。声明为传递属性，是给外部工具与 SPARQL 属性路径看的：本仓不跑推理机，
+# 可达性汇总边。由导出器从 calls 物化（见 tbox/relations.ttl），真源里不写。
+# 声明为传递属性，是给外部工具与 SPARQL 属性路径看的：本仓不跑推理机，
 # 生产路径的闭包由导出器一次性物化汇总边得到，不经推理。
 rcp:dependsOn     a owl:ObjectProperty, owl:TransitiveProperty ;
                   rdfs:domain rcp:Service ;
@@ -174,17 +168,13 @@ rcp:discovery a owl:ObjectProperty ; rdfs:domain rcp:Platform ; rdfs:range rcp:S
 rcp:spec     a owl:ObjectProperty ; rdfs:domain rcp:Redline .
 
 # ── 属性：架构层数据属性 ─────────────────────────────────────────────────────
-# 架构层的「边」不在这里声明：作为登记事实的关系（归属、部署、血缘、决策）
+# 架构层的「边」不在这里声明：作为登记事实的关系（归属、部署、血缘）
 # 一律进 tbox/relations.ttl，那里才承载 graph / status / targetKind。
 # 本区只放不构成边的属性（资产自身的标量事实）。
 
 rcp:path        a owl:DatatypeProperty ; rdfs:range xsd:string .
 rcp:version     a owl:DatatypeProperty ; rdfs:range xsd:string .
 rcp:vendor      a owl:DatatypeProperty ; rdfs:range xsd:string .
-rcp:decision    a owl:DatatypeProperty ; rdfs:range xsd:string .
-rcp:decidedOn   a owl:DatatypeProperty ; rdfs:range xsd:date .
-rcp:metric      a owl:DatatypeProperty ; rdfs:range xsd:string .
-rcp:targetValue a owl:DatatypeProperty ; rdfs:range xsd:string .
 rcp:job         a owl:DatatypeProperty ; rdfs:range xsd:string .
 
 # ── 属性：数据类型属性 ───────────────────────────────────────────────────────
@@ -210,18 +200,10 @@ rcp:registrySchema a owl:DatatypeProperty ; rdfs:range xsd:string .
 rcp:platformName   a owl:DatatypeProperty ; rdfs:range xsd:string .
 rcp:updated        a owl:DatatypeProperty ; rdfs:range xsd:date .
 
-# 平台配置：版本钉与服务发现。
-rcp:java               a owl:DatatypeProperty ; rdfs:range xsd:string .
-rcp:springBoot         a owl:DatatypeProperty ; rdfs:range xsd:string .
-rcp:springCloud        a owl:DatatypeProperty ; rdfs:range xsd:string .
-rcp:springCloudAlibaba a owl:DatatypeProperty ; rdfs:range xsd:string .
-rcp:mavenSurefire      a owl:DatatypeProperty ; rdfs:range xsd:string .
-
+# 平台配置：服务发现。
 rcp:discoveryKind  a owl:DatatypeProperty ; rdfs:range xsd:string .
 rcp:discoveryState a owl:DatatypeProperty ; rdfs:range xsd:string .
-rcp:server         a owl:DatatypeProperty ; rdfs:range xsd:string .
 rcp:namespace      a owl:DatatypeProperty ; rdfs:range xsd:string .
-rcp:discoveryGroup a owl:DatatypeProperty ; rdfs:range xsd:string .
 rcp:fallback       a owl:DatatypeProperty ; rdfs:range xsd:string .
 rcp:note           a owl:DatatypeProperty ; rdfs:range xsd:string .
 
@@ -235,7 +217,6 @@ rcp:reviewBy     a owl:DatatypeProperty ; rdfs:range xsd:date .
 rcp:graph      a owl:ObjectProperty ; rdfs:range rcp:RelationGraph .
 rcp:status     a owl:DatatypeProperty ; rdfs:range xsd:string .
 rcp:reachability a owl:DatatypeProperty ; rdfs:range xsd:boolean .
-rcp:sourceKind a owl:ObjectProperty .
 rcp:targetKind a owl:ObjectProperty .
 
 # 术语。
@@ -249,16 +230,14 @@ rcp:scope       a owl:DatatypeProperty ; rdfs:range xsd:string .
 rcp:match       a owl:DatatypeProperty ; rdfs:range xsd:string .
 
 # 检查规格参数（spec 空白节点上的键；解析时 local name 转 snake_case 即字典键）。
+# 复数参数是 RDF 列表（rdf:List），因此声明为对象属性；单数参数是字面量。
 rcp:via            a owl:DatatypeProperty ; rdfs:range xsd:string .
-rcp:source         a owl:DatatypeProperty ; rdfs:range xsd:string .
-rcp:assert         a owl:DatatypeProperty ; rdfs:range xsd:string .
-rcp:include        a owl:DatatypeProperty ; rdfs:range xsd:string .
-rcp:allowPrefixes  a owl:DatatypeProperty ; rdfs:range xsd:string .
-rcp:allowKinds     a owl:DatatypeProperty ; rdfs:range xsd:string .
+rcp:include        a owl:ObjectProperty ; rdfs:range rdf:List .
+rcp:allowPrefixes  a owl:ObjectProperty ; rdfs:range rdf:List .
+rcp:allowKinds     a owl:ObjectProperty ; rdfs:range rdf:List .
 rcp:scanPrefix     a owl:DatatypeProperty ; rdfs:range xsd:string .
 rcp:extract        a owl:DatatypeProperty ; rdfs:range xsd:string .
-rcp:denyValues     a owl:DatatypeProperty ; rdfs:range xsd:string .
-rcp:internalHosts  a owl:DatatypeProperty ; rdfs:range xsd:string .
+rcp:denyValues     a owl:ObjectProperty ; rdfs:range rdf:List .
 rcp:caseInsensitive a owl:DatatypeProperty ; rdfs:range xsd:boolean .
 rcp:message        a owl:DatatypeProperty ; rdfs:range xsd:string .
 rcp:messageExpired a owl:DatatypeProperty ; rdfs:range xsd:string .

@@ -20,8 +20,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from rdflib import Graph, Literal, URIRef
+from rdflib import Graph, Literal
 from rdflib.namespace import OWL, RDF, RDFS
+from rdflib.term import Node
 
 from .abox import kebab
 from .namespaces import RCP
@@ -46,7 +47,7 @@ def _local(node: Any) -> str:
     return text.rsplit("#", 1)[-1] if "#" in text else text.rsplit("/", 1)[-1]
 
 
-def _single(g: Graph, node: URIRef, pred: URIRef, where: str) -> Any | None:
+def _single(g: Graph, node: Node, pred: Node, where: str) -> Any | None:
     """取功能属性的唯一值；多值即失败（等价于 YAML 的重复键）。"""
     values = list(g.objects(node, pred))
     if not values:
@@ -59,7 +60,7 @@ def _single(g: Graph, node: URIRef, pred: URIRef, where: str) -> Any | None:
     return values[0]
 
 
-def _bool(g: Graph, node: URIRef, pred: URIRef, where: str) -> bool | None:
+def _bool(g: Graph, node: Node, pred: Node, where: str) -> bool | None:
     raw = _single(g, node, pred, where)
     if raw is None:
         return None
@@ -69,7 +70,7 @@ def _bool(g: Graph, node: URIRef, pred: URIRef, where: str) -> bool | None:
     raise TboxError(f"{where} 的 {_local(pred)} 不是布尔值: {raw!r}")
 
 
-def _text(g: Graph, node: URIRef, pred: URIRef, where: str) -> str:
+def _text(g: Graph, node: Node, pred: Node, where: str) -> str:
     raw = _single(g, node, pred, where)
     return str(raw) if raw is not None else ""
 
@@ -80,9 +81,7 @@ def _kind_entries(g: Graph) -> list[dict[str, Any]]:
         where = f"kind {_local(node)}"
         # kind 同时必须是 owl:Class：登记里的种类用 rdf:type 表达，类没声明就无法归类。
         if (node, RDF.type, OWL.Class) not in g:
-            raise TboxError(
-                f"{where} 不是 owl:Class；种类必须同时是类（登记用 rdf:type 归类）"
-            )
+            raise TboxError(f"{where} 不是 owl:Class；种类必须同时是类（登记用 rdf:type 归类）")
         entry: dict[str, Any] = {
             "name": kebab(_local(node)),
             "zh": _text(g, node, RDFS.label, where),
@@ -139,7 +138,5 @@ def parse_tbox(graph: Graph, source: str) -> dict[str, list[dict[str, Any]]]:
     # 只判"一个概念都没认出来"：这通常意味着路径指错或层里混进了别的东西。
     # 至于 kind/capability 够不够用，由 E201/E202 这类具体检查判，装载器不下这个结论。
     if not any(data.values()):
-        raise TboxError(
-            f"{source} 里没有可识别的概念声明（kind / capability / term 全空）"
-        )
+        raise TboxError(f"{source} 里没有可识别的概念声明（kind / capability / term 全空）")
     return data

@@ -12,13 +12,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-
 from rdflib import Graph
 
-from checker.tbox import TboxError, parse_tbox
 from checker.checks import check_capability_naming
-from checker.loader import load_concepts
 from checker.exporter import build_rdf
+from checker.loader import load_concepts
+from checker.tbox import TboxError, parse_tbox
 from checker.validator import validate_all
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -61,7 +60,7 @@ def _gateway(**overrides) -> str:
         "rcp:Gateway a owl:Class, rcp:Kind ;\n"
         '    rdfs:label "网关" ;\n'
         f"{lines}"
-        "    rcp:definition \"对外入口\" .\n"
+        '    rcp:definition "对外入口" .\n'
     )
 
 
@@ -78,8 +77,8 @@ def test_dict_view_matches_tbox_graph():
     """字典是图的视图：kind 的五个行为属性必须与图上三元组逐项一致。"""
     from rdflib.namespace import RDF
 
-    from checker.namespaces import RCP
     from checker.abox import kebab
+    from checker.namespaces import RCP
 
     concepts = load_concepts(ROOT)
     graph = concepts["tbox_graph"]
@@ -94,7 +93,9 @@ def test_dict_view_matches_tbox_graph():
         ):
             values = [v.toPython() for v in graph.objects(node, pred)]
             assert values == [kind[key]], f"{kind['name']}.{key} 与图不一致"
-        allowed = sorted(kebab(str(v).rsplit("#", 1)[-1]) for v in graph.objects(node, RCP.allowsDependsOn))
+        allowed = sorted(
+            kebab(str(v).rsplit("#", 1)[-1]) for v in graph.objects(node, RCP.allowsDependsOn)
+        )
         assert allowed == kind["allowed_depends_on_kinds"]
 
 
@@ -105,7 +106,7 @@ def test_capabilities_point_at_registered_entities():
 
     registry = load_registry(ROOT)
     names = {s.get("name") for s in registry["services"]} | {
-        l.get("name") for l in registry["libraries"]
+        lib.get("name") for lib in registry["libraries"]
     }
     assert {c["owner"] for c in concepts["capabilities"]} <= names
 

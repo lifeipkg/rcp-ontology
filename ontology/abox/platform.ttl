@@ -28,10 +28,12 @@ rcp:platform
     rcp:platformName "risk-control-platform" ;
     rcp:updated "2026-11-08"^^xsd:date ;
     rcp:stack [
+        a rcp:StackBaseline ;
         rcp:go "1.22" ;
         rcp:gin "1.10.0"
     ] ;
     rcp:discovery [
+        a rcp:ServiceDiscovery ;
         rcp:discoveryKind "k8s-dns" ;
         rcp:discoveryState "wired" ;
         rcp:namespace "risk-control" ;

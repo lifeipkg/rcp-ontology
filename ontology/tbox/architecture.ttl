@@ -35,7 +35,7 @@ rcp:Pipeline a owl:Class ;
 
 rcp:Gate a owl:Class ;
     rdfs:label "门禁作业" ;
-    rdfs:comment "流水线里的一个可判定步骤。rcp:enforces 指向它保障的红线；无 gate 的红线即纸面红线。" .
+    rdfs:comment "流水线里的一个可判定步骤。回答「谁在什么时机跑检查」。" .
 
 # ── 数据资产 ────────────────────────────────────────────────────────────────
 
@@ -46,10 +46,6 @@ rcp:Datastore a owl:Class ;
 rcp:Table a owl:Class ;
     rdfs:label "数据表" ;
     rdfs:comment "表级血缘的端点。DDL 真源在 rcp-ops/migrations，本类只登记存在性与归属，不复制列定义。" .
-
-rcp:Component a owl:Class ;
-    rdfs:label "基础设施组件" ;
-    rdfs:comment "消息中间件、缓存、外部 SaaS 等运行时前提。不是本平台实现的仓，但缺失即平台不可用。" .
 
 # ── 运行面 ──────────────────────────────────────────────────────────────────
 
@@ -69,19 +65,11 @@ rcp:TrustBoundary a owl:Class ;
     rdfs:label "信任边界" ;
     rdfs:comment "跨边界调用必须带鉴权的判定域。比「对外入口唯一」更细：边界内互调与跨界调用不是同一类事实。" .
 
-# ── 决策与演进 ──────────────────────────────────────────────────────────────
-
-rcp:Adr a owl:Class ;
-    rdfs:label "架构决策记录" ;
-    rdfs:comment "一次有后果的选择。rcp:decidesOn 指向它产生的红线，使红线有出处；rcp:supersedes 表达取代关系。" .
+# ── 演进 ────────────────────────────────────────────────────────────────────
 
 rcp:LifecycleState a owl:Class ;
     rdfs:label "生命周期状态" ;
-    rdfs:comment "资产的生命周期状态。退役不再只是文档段落：已退役资产不得被调用或路由。" .
-
-rcp:QualityAttribute a owl:Class ;
-    rdfs:label "质量属性" ;
-    rdfs:comment "非功能约束（延迟、可用性）。沿调用图累加，是 calls 图除环检测外的第二种用途。" .
+    rdfs:comment "资产的生命周期状态。退役不再只是文档段落：已退役资产不得被调用或部署。" .
 
 # ── 生命周期状态个体 ────────────────────────────────────────────────────────
 # 与 kinds.ttl 的能力/种类个体同一性质：它们是词汇而不是某次登记的事实，
@@ -97,4 +85,4 @@ rcp:state-deprecated a rcp:LifecycleState ;
 
 rcp:state-retired a rcp:LifecycleState ;
     rdfs:label "已退役" ;
-    rcp:definition "代码与目录已删除。任何 calls / routes_to / depends_artifact 指向它都是漏清理。" .
+    rcp:definition "代码与目录已删除。任何 calls / deployed_as 指向它都是漏清理。" .

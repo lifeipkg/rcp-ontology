@@ -52,7 +52,7 @@ def parse_relations(graph: Graph, source: str) -> dict[str, Any]:
         {
           "graphs": {"call": {"name", "label", "reachability"}},
           "relations": {"calls": {"name", "graph", "status", "sub_property_of",
-                                  "source_kinds", "target_kinds"}},
+                                  "target_kinds"}},
           "source": "kinds.ttl, relations.ttl, schema.ttl",
         }
 
@@ -87,10 +87,7 @@ def parse_relations(graph: Graph, source: str) -> dict[str, Any]:
             "name": str(name),
             "graph": graph_name,
             "status": str(graph.value(node, RCP.status) or "declared"),
-            "sub_property_of": [
-                _local(o) for o in graph.objects(node, RDFS.subPropertyOf)
-            ],
-            "source_kinds": [_local(v) for v in graph.objects(node, RCP.sourceKind)],
+            "sub_property_of": [_local(o) for o in graph.objects(node, RDFS.subPropertyOf)],
             "target_kinds": [_local(v) for v in graph.objects(node, RCP.targetKind)],
         }
 
