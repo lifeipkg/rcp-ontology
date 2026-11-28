@@ -1,5 +1,32 @@
 # Changelog
 
+## 4.1.0 — 2026-11-28
+
+诊断码与语义彻底收拢到本体，CLI 稳定机器码保持不变。
+
+### Added
+
+- `ontology/policy/diagnostics.ttl`：诊断码、语义键、label、severity、enforcedBy 与消息模板
+- `rcp:Diagnostic` / `rcp:DiagnosticMessage` 元模型；红线作为诊断子类，`redlineId` 是 `code` 的子属性
+- `python -m checker docs` 与生成的 `DIAGNOSTICS.md`
+- 诊断引用、重复码/语义键、默认消息与死码/死消息的启动机械校验
+
+### Changed
+
+- Python 只引用 `rcp:diagXxx` / `rcp:msgXxx` 语义 IRI，不再维护 E/W/S/RL 码字面量
+- SHACL 通过 `rcp:diagnostic` / `rcp:diagnosticMessage` 关联诊断；移除消息前缀解析与回退
+- 缺失诊断目录直接失败；`check` / `shacl` 均读取目标本体 shapes，不再回退包内约束
+- `shacl` 文本与 JSON 输出保留目录 severity；消息关联校验拒绝跨诊断复用
+- README 不再人工维护码表，改为链接生成文档
+- 版本三元组与 `checker/_version.py` 同步升至 4.1.0
+
+### Fixed
+
+- RL-007 例外消息模板统一使用执行器提供的 `review_by` 占位符
+- 非法扫描 spec 先产出 E302 并跳过执行，不再在扫描器中触发未捕获 `KeyError`
+- 直接调用 `check_shacl(..., ontology_root=target)` 时装载目标诊断目录
+- property shape 缺诊断、多诊断或多消息关联在启动阶段失败；SHACL 命令捕获映射错误
+
 ## 4.0.0 — 2026-11-28
 
 按「没有实例的词汇不入库」裁剪本体，并把 Python 侧收敛到标准项目结构。

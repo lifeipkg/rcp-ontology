@@ -1,20 +1,7 @@
-"""L3 动态 shapes：把 TBox（tbox/kinds.ttl）里的「数据驱动约束」编译成 SHACL shapes。
+"""L3 动态 shapes：把 TBox 的数据驱动约束编译成 SHACL。
 
-静态的「固定结构约束」（E105 依赖未登记、E201 种类未声明、E202 能力未声明、
-E113 布尔属性与引用悬空、E114 命名）写在 shapes/core.ttl，因为它们不随
-TBox 的内容变化。而本模块生成的四类约束，其参数（白名单、external 方向、
-port/contract 是否必填）都来自 TBox 的每个 kind，属于「规则即数据」——
-TBox 改了，shapes 随之变，无需改本文件。
-
-生成的四类 shapes（每个 kind 一个 NodeShape，targetClass 到该 kind 的 OWL 类）：
-
-1. E106 依赖白名单      —— allowed_depends_on_kinds；空列表=零依赖
-2. RL-002 external 方向    —— must_be_external
-3. E001  port 必填         —— requires_port
-4. RL-006 contract 必填    —— requires_contract
-
-message 前缀用「编号: 」约定，validator 据此把 SHACL 违规映射回 checks.Finding
-的 code，保证编号与 checks.py 的定位语义一致（机械可复核的锚点不变）。
+白名单、external 方向、port/contract 是否必填来自每个 kind。生成的 shape 只挂
+``rcp:diagnostic`` / ``rcp:diagnosticMessage`` 语义 IRI；码与消息正文仍只在 policy。
 """
 
 from __future__ import annotations
@@ -25,12 +12,12 @@ from rdflib import BNode, Graph, Literal
 from rdflib.namespace import RDF, SH, XSD
 from rdflib.term import Node
 
+from .diagnostics import Diagnostics, default_diagnostics
 from .exporter import kind_class
 from .namespaces import RCP
 
 
 def _rdf_list(g: Graph, items: list[Node]) -> Node:
-    """构建一个 RDF 列表（rdf:List），用于 sh:or 的分支集合。"""
     if not items:
         return RDF.nil
     head = BNode()
@@ -44,11 +31,7 @@ def _rdf_list(g: Graph, items: list[Node]) -> Node:
 
 
 def _add_class_or(g: Graph, prop: Node, classes: list[Node]) -> None:
-    """给 property shape 加「值节点必须是这些类之一」约束。
-
-    单个类直接用 sh:class；多个类必须用 sh:or——因为 pyshacl 对同一 shape 上的
-    多个 sh:class 按「同时满足（AND）」处理，而非 SHACL 的并集语义，会误报。
-    """
+    """单个类用 sh:class；多个类用 sh:or，避免 pyshacl 把多个 class 当 AND。"""
     if len(classes) == 1:
         g.add((prop, SH["class"], classes[0]))
         return
@@ -60,95 +43,92 @@ def _add_class_or(g: Graph, prop: Node, classes: list[Node]) -> None:
     g.add((prop, SH["or"], _rdf_list(g, branches)))
 
 
-def _add_depends_on_shapes(g: Graph, concepts: dict[str, Any]) -> None:
-    """E106（依赖种类越界）。
-
-    统一用「sh:qualifiedValueShape + sh:qualifiedMinCount 1」表达「存在违规依赖」，
-    用 sh:not 排除白名单内的依赖。违规值定义为「已登记服务（rcp:Service）
-    且不在本 kind 白名单内」——未登记依赖不满足「rcp:Service」，交给 E105 报告，避免
-    一条依赖同时命中 E105 与 E106（与 checks.py 的 E105 continue 短路语义一致）。
-    """
+def _add_depends_on_shapes(g: Graph, concepts: dict[str, Any], diagnostics: Diagnostics) -> None:
+    """依赖种类必须在白名单内；未登记目标交给依赖登记约束，避免重复报。"""
+    diagnostic = diagnostics[RCP.diagDependencyKindNotAllowed].node
     for kind in concepts["kinds"]:
         name = kind["name"]
         cls = kind_class(name)
         allowed = [kind_class(a) for a in kind.get("allowed_depends_on_kinds") or []]
-
-        # E106：依赖种类必须在白名单内。
-        shape = RCP[f"Shape_E106_{cls}"]
+        shape = RCP[f"Shape_{cls}_DependencyKinds"]
         g.add((shape, RDF.type, SH.NodeShape))
         g.add((shape, SH.targetClass, RCP[cls]))
         prop = BNode()
         g.add((shape, SH.property, prop))
         g.add((prop, SH.path, RCP.dependsOn))
-        # 违规值：已登记服务（rcp:Service）且不在白名单内。
-        vs = BNode()
-        g.add((vs, SH["class"], RCP.Service))
+        value_shape = BNode()
+        g.add((value_shape, SH["class"], RCP.Service))
         if allowed:
             not_shape = BNode()
             _add_class_or(g, not_shape, [RCP[a] for a in allowed])
-            g.add((vs, SH["not"], not_shape))
-        # else：allowed 空，违规值即「任何已登记依赖」。
-        g.add((prop, SH.qualifiedValueShape, vs))
+            g.add((value_shape, SH["not"], not_shape))
+        g.add((prop, SH.qualifiedValueShape, value_shape))
         g.add((prop, SH.qualifiedMaxCount, Literal(0)))
-        g.add((prop, SH.message, Literal(f"E106: {name}({cls}) 依赖种类越界")))
+        g.add((prop, RCP.diagnostic, diagnostic))
 
 
-def _add_external_shapes(g: Graph, concepts: dict[str, Any]) -> None:
-    """RL-002：must_be_external 决定该种类必须/不得 external=true。"""
+def _add_external_shapes(g: Graph, concepts: dict[str, Any], diagnostics: Diagnostics) -> None:
+    """kind 的 mustBeExternal 决定服务必须/不得对外。"""
+    diagnostic = diagnostics.by_via("kinds.mustBeExternal").node
     for kind in concepts["kinds"]:
         name = kind["name"]
         cls = kind_class(name)
         must_external = bool(kind.get("must_be_external"))
-        shape = RCP[f"Shape_RL002_{cls}"]
+        shape = RCP[f"Shape_{cls}_ExternalDirection"]
         g.add((shape, RDF.type, SH.NodeShape))
         g.add((shape, SH.targetClass, RCP[cls]))
         prop = BNode()
         g.add((shape, SH.property, prop))
         g.add((prop, SH.path, RCP.external))
         g.add((prop, SH.hasValue, Literal(must_external, datatype=XSD.boolean)))
-        verb = "必须 external=true" if must_external else "不得 external=true"
-        g.add((prop, SH.message, Literal(f"RL-002: {name}({cls}) {verb}")))
+        g.add((prop, RCP.diagnostic, diagnostic))
+        message = RCP.msgExternalEntryRequired if must_external else RCP.msgExternalEntryForbidden
+        g.add((prop, RCP.diagnosticMessage, message))
 
 
-def _add_port_shapes(g: Graph, concepts: dict[str, Any]) -> None:
-    """E001（port 部分）：requires_port 的种类必须有 port。"""
+def _add_port_shapes(g: Graph, concepts: dict[str, Any], diagnostics: Diagnostics) -> None:
+    """requiresPort 的种类必须有 port。"""
+    diagnostic = diagnostics[RCP.diagServiceRequiredFields].node
     for kind in concepts["kinds"]:
         if not kind.get("requires_port"):
             continue
         cls = kind_class(kind["name"])
-        shape = RCP[f"Shape_Port_{cls}"]
+        shape = RCP[f"Shape_{cls}_Port"]
         g.add((shape, RDF.type, SH.NodeShape))
         g.add((shape, SH.targetClass, RCP[cls]))
         prop = BNode()
         g.add((shape, SH.property, prop))
         g.add((prop, SH.path, RCP.port))
         g.add((prop, SH.minCount, Literal(1)))
-        g.add((prop, SH.message, Literal("E001: 该种类服务必须有 port")))
+        g.add((prop, RCP.diagnostic, diagnostic))
+        g.add((prop, RCP.diagnosticMessage, RCP.msgServicePortRequired))
 
 
-def _add_contract_shapes(g: Graph, concepts: dict[str, Any]) -> None:
-    """RL-006（挂契约部分）：requires_contract 的种类必须有 contract。"""
+def _add_contract_shapes(g: Graph, concepts: dict[str, Any], diagnostics: Diagnostics) -> None:
+    """requiresContract 的种类必须挂契约。"""
+    diagnostic = diagnostics.by_via("kinds.requiresContract").node
     for kind in concepts["kinds"]:
         if not kind.get("requires_contract"):
             continue
         cls = kind_class(kind["name"])
-        shape = RCP[f"Shape_Contract_{cls}"]
+        shape = RCP[f"Shape_{cls}_Contract"]
         g.add((shape, RDF.type, SH.NodeShape))
         g.add((shape, SH.targetClass, RCP[cls]))
         prop = BNode()
         g.add((shape, SH.property, prop))
         g.add((prop, SH.path, RCP.contract))
         g.add((prop, SH.minCount, Literal(1)))
-        g.add((prop, SH.message, Literal("RL-006: 该种类服务必须挂契约")))
+        g.add((prop, RCP.diagnostic, diagnostic))
 
 
-def build_shapes_graph(concepts: dict[str, Any]) -> Graph:
-    """把 concepts（TBox 字典视图）编译成数据驱动的 SHACL shapes 图。"""
+def build_shapes_graph(concepts: dict[str, Any], diagnostics: Diagnostics | None = None) -> Graph:
+    """把 TBox 字典视图编译成数据驱动的 SHACL shapes 图。"""
+    diagnostics = diagnostics or default_diagnostics()
     g = Graph()
     g.bind("sh", SH)
     g.bind("rcp", RCP)
-    _add_depends_on_shapes(g, concepts)
-    _add_external_shapes(g, concepts)
-    _add_port_shapes(g, concepts)
-    _add_contract_shapes(g, concepts)
+    _add_depends_on_shapes(g, concepts, diagnostics)
+    _add_external_shapes(g, concepts, diagnostics)
+    _add_port_shapes(g, concepts, diagnostics)
+    _add_contract_shapes(g, concepts, diagnostics)
     return g

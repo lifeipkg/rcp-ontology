@@ -16,7 +16,7 @@
 一处例外：**架构层实例**（团队、契约、表、存储、工作负载、环境、命名空间、边界、
 流水线、门禁）不属于 services / libraries，字典视图不承载它们。这部分直接从
 ``registry["abox_graph"]``（abox/ 的合并原图）并入，跳过已登记的服务主体——同一事实
-不建第二条产出路径。没有这条并入，``shapes/core.ttl`` 里针对架构资产的 E210–E212
+不建第二条产出路径。没有这条并入，``shapes/core.ttl`` 里针对架构资产的归属、契约与放置约束
 会全部空转。
 
 三元组形态：
@@ -84,7 +84,7 @@ def _service_node(
         g.add((node, RCP.repo, Literal(str(service["repo"]))))
     g.add((node, RCP.name, Literal(str(name))))
     for rel, targets in service_relations(service).items():
-        # 未声明的关系仍原样导出：让 E117 端点约束无从命中，但 E116 能报出这条边，
+        # 未声明的关系仍原样导出：端点约束无法命中，但关系声明检查能报出这条边，
         # 而不是让它在导出环节被静默丢弃。
         graph_name = (
             relation_graph(relations, rel) if relations else ("call" if rel == "calls" else None)
@@ -128,8 +128,7 @@ def _kind_node(g: Graph, kind: dict[str, Any]) -> None:
     """把 TBox 的一个 kind 声明导出为 rcp:Kind 实例。
 
     kind 类名与 service 的 rdf:type 共用 kind_class 命名（worker -> Worker），
-    因此 E201（service 的 kind 类必须是已声明的 rcp:Kind）与 E113（引用悬空）都能
-    在图上闭环：未声明的 kind 类不会挂 rcp:Kind 类型。
+    因此种类声明与引用悬空约束都能在图上闭环：未声明的 kind 类不会挂 rcp:Kind 类型。
     """
     name = kind.get("name")
     if not name:

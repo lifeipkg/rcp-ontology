@@ -4,7 +4,7 @@
 每条关系所属的图由 ``ontology/tbox/relations.ttl`` 声明（关系层真源）。本模块按图名构造
 邻接表，环检测与可达性只在参与可达性的图上计算。
 
-为什么必须分域：把部署、数据血缘混进调用图，E108 会把"合法的双向引用"判成环，E110 会
+为什么必须分域：把部署、数据血缘混进调用图，合法的双向引用会被误判成环，不可达判定也会
 把"不参与调用的基座"判成不可达。分域不是洁癖，是判据正确性前提。
 
 图算法统一用 networkx（Johnson 找环、BFS 闭包），不手写 DFS：
@@ -31,7 +31,7 @@ CALL_GRAPH = "call"
 
 
 def _graph_of_edge(relations: dict[str, Any] | None, name: str) -> str | None:
-    """一条边属于哪张图。未声明的关系返回 None（由 E116 报告，不进任何图）。"""
+    """一条边属于哪张图。未声明的关系返回 None（由关系声明检查报告，不进任何图）。"""
     if relations is None:
         return CALL_GRAPH if name == "calls" else None
     spec = relations.get("relations", {}).get(name)
@@ -46,7 +46,7 @@ def build_graph(
     """构造某一域图的邻接表。
 
     graph_name 决定收哪些边：只有该图上的关系进邻接表。指向未登记节点的边被丢弃
-    （由 E105 单独报），避免图算法对悬空引用做二次判定。
+    （由依赖登记约束单独报），避免图算法对悬空引用做二次判定。
     """
     services = [s for s in registry.get("services", []) if s.get("name")]
     known = {s["name"] for s in services}

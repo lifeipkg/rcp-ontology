@@ -8,7 +8,7 @@
 - 条目标识取 IRI local name：kind 再转 kebab（DataGateway → data-gateway，与登记里的
   kind 字面值同一套归一规则），能力直接用 local name，术语保留下划线；
 - 种类行为属性取 ``rcp:mustBeExternal`` / ``rcp:isEntry`` / ``rcp:requiresPort`` /
-  ``rcp:requiresContract``，**缺省留 None 而不是补默认值** —— 补默认会让 E113
+  ``rcp:requiresContract``，**缺省留 None 而不是补默认值** —— 补默认会让种类完整性
   （"种类缺布尔属性"）永远不触发，检查器的行为在无声中退化；
 - 能力归属取 ``rcp:implementedBy`` 的目标 local name（服务或库的实例 IRI）。
 
@@ -29,7 +29,7 @@ from .namespaces import RCP
 
 __all__ = ["TboxError", "parse_tbox"]
 
-# 种类行为属性：字典键 → 谓词。缺一个即 E113（由 SHACL 判，故此处不补默认值）。
+# 种类行为属性：字典键 → 谓词。缺一个即种类完整性约束（由 SHACL 判，故此处不补默认值）。
 _KIND_BOOLS = (
     ("must_be_external", RCP.mustBeExternal),
     ("is_entry", RCP.isEntry),
@@ -136,7 +136,7 @@ def parse_tbox(graph: Graph, source: str) -> dict[str, list[dict[str, Any]]]:
         "terms": _term_entries(graph),
     }
     # 只判"一个概念都没认出来"：这通常意味着路径指错或层里混进了别的东西。
-    # 至于 kind/capability 够不够用，由 E201/E202 这类具体检查判，装载器不下这个结论。
+    # 至于 kind/capability 够不够用，由种类与能力立名检查判，装载器不下这个结论。
     if not any(data.values()):
         raise TboxError(f"{source} 里没有可识别的概念声明（kind / capability / term 全空）")
     return data

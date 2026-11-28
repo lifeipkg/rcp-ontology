@@ -1,17 +1,10 @@
 """仓布局与部署清单级红线的机械检查。
 
-覆盖三条此前只有声明、没有实现的约束（现已参数化，规则即数据）：
-
-- RL-004 建表/改表只允许在 ``rcp-ops/migrations``（file-scan）
-- RL-005 业务服务不得直接引入数据库驱动（pom.xml / go.mod），读写只经 dataway（registry-scan）
-- RL-007 部署清单不得写死内部服务的上游地址（upstream-scan）
-
-本模块是"规则解释器"：执行参数（include / match / denyValues / allowPrefixes /
-scanPrefix / message 模板）全部来自 policy/redlines.ttl 的 spec 声明，
-这里不硬编码任何红线参数。新增或调整一条红线只需改 policy/redlines.ttl。
+执行参数（include / match / denyValues / allowPrefixes / scanPrefix / message 模板）
+全部来自 policy/redlines.ttl 的 spec 声明，本模块只解释规则，不硬编码红线参数。
+诊断码与严重级别由同一 policy 层的诊断目录提供。
 
 边界：只做文本与结构判定，不解析 Java 语义、不连集群、不判断"能否运行"。
-判定依据是仓库里的文件内容，因此结论可复算、可复现。
 """
 
 from __future__ import annotations
@@ -20,12 +13,15 @@ import os
 import re
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable, Iterator
+from dataclasses import replace
 from datetime import date
 from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any
 
-from .loader import Finding
+from .diagnostics import Diagnostics
+from .loader import Finding, LoadError
+from .specs import RULE_SPEC_TYPES
 
 # 遍历时跳过的目录：构建产物、依赖、VCS 元数据、worktree。
 # 这是"基础设施"而非"规则参数"，对所有规则一致，故不放入 policy/redlines.ttl。
@@ -116,7 +112,7 @@ def run_file_scan(
     findings: list[Finding] = []
     pattern = _compile_match(spec)
     allowed = tuple(spec.get("allow_prefixes") or ())
-    template = spec.get("message") or "{rel} 命中「{matched}」"
+    template = spec["message"]
     for path in _walk(workspace, _suffixes(spec)):
         rel = _rel(path, workspace)
         if allowed and rel.startswith(allowed):
@@ -193,8 +189,8 @@ def run_registry_scan(
     findings: list[Finding] = []
     allowed_kinds = set(spec.get("allow_kinds") or [])
     deny = set(spec.get("deny_values") or [])
-    filenames = list(spec.get("include") or ["pom.xml"])
-    template = spec.get("message") or "{repo}（{name}）命中禁用依赖 {group}:{artifact}"
+    filenames = list(spec["include"])
+    template = spec["message"]
 
     allowed_repos = {
         service.get("repo")
@@ -296,18 +292,9 @@ def run_upstream_scan(
     }
     excepted: dict[tuple[str, int], dict[str, Any]] = {}
 
-    t_unreg = (
-        spec.get("message")
-        or "{rel}:{lineno} 写死上游 {url}；应经服务发现解析，或在 policy/redlines.ttl 登记例外"
-    )
-    t_expired = (
-        spec.get("message_expired")
-        or "{rel}:{lineno} 写死上游 {url}；登记的例外已于 {review_by} 过期，须复审"
-    )
-    t_excepted = (
-        spec.get("message_excepted")
-        or "{rel} {span}写死内部服务地址（例外：{reason}；owner={owner}，复审 {review_by}）"
-    )
+    t_unreg = spec["message"]
+    t_expired = spec["message_expired"]
+    t_excepted = spec["message_excepted"]
 
     root = workspace / str(spec.get("scan_prefix") or "").rstrip("/")
     for path in _walk(root, _suffixes(spec)):
@@ -370,12 +357,12 @@ def run_declared_scans(
     redlines: dict[str, Any],
     workspace: Path,
     registry: dict[str, Any],
+    diagnostics: Diagnostics | None = None,
 ) -> list[Finding]:
-    """按 policy/redlines.ttl 的 spec 声明执行三类扫描红线。
+    """按 policy 的 spec 声明执行三类扫描红线。
 
     每类 spec.type 对应一个解释器；新增一条已支持类型的红线只需在 redlines.ttl
-    加一条声明，无需改本文件。registry-assert 的判定由 checks.py
-    的 TBox 驱动检查承担（不在这里）。
+    加声明。传入诊断目录时，码与严重级别也从目录落地，不在执行器里另写。
     """
     findings: list[Finding] = []
     exceptions = redlines.get("exceptions", [])
@@ -385,10 +372,34 @@ def run_declared_scans(
             continue
         redline_id = constraint.get("id") or "?"
         spec_type = spec.get("type")
+        rule = RULE_SPEC_TYPES.get(str(spec_type))
+        if rule is None:
+            raise LoadError(f"红线 {redline_id} 的 spec.type 未知: {spec_type}")
+        missing = [field for field in rule["required"] if field not in spec]
+        if missing:
+            raise LoadError(f"红线 {redline_id} 的执行 spec 缺必填字段: {', '.join(missing)}")
+        emitted: list[Finding] = []
         if spec_type == "file-scan":
-            findings += run_file_scan(spec, workspace, redline_id)
+            emitted = run_file_scan(spec, workspace, redline_id)
         elif spec_type == "registry-scan":
-            findings += run_registry_scan(spec, workspace, registry, redline_id)
+            emitted = run_registry_scan(spec, workspace, registry, redline_id)
         elif spec_type == "upstream-scan":
-            findings += run_upstream_scan(spec, workspace, registry, exceptions, redline_id)
+            emitted = run_upstream_scan(spec, workspace, registry, exceptions, redline_id)
+        if diagnostics is not None:
+            diagnostic = diagnostics[constraint.get("name") or redline_id]
+            findings += [
+                replace(
+                    finding,
+                    level=(
+                        diagnostic.severity_on_exception
+                        or diagnostic.warning_severity
+                        or diagnostic.severity
+                    )
+                    if finding.level == "warn"
+                    else diagnostic.severity,
+                )
+                for finding in emitted
+            ]
+        else:
+            findings += emitted
     return findings

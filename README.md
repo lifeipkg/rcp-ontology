@@ -26,7 +26,8 @@ ontology/
 │   ├── services.ttl      服务、库、边、预期状态
 │   └── architecture.ttl  架构层实例：团队、契约、表、存储、工作负载、命名空间、环境、流水线、门禁、边界
 ├── policy/               规则 —— 什么算违规
-│   └── redlines.ttl      架构红线（spec 即执行参数）+ 例外登记
+│   ├── redlines.ttl      架构红线（spec 即执行参数）+ 例外登记
+│   └── diagnostics.ttl   E/W/S 诊断码、语义、级别、执行器与消息模板
 └── shapes/               约束 —— 图形状
     └── core.ttl          SHACL 静态约束
 ```
@@ -35,7 +36,7 @@ ontology/
 `shapes/` 不参与装载，由 SHACL 直接读取。顺序固定是为了同一份声明每次产出相同结论。
 本体头（`owl:Ontology` + `owl:versionIRI` + `dcterms:hasPart`）写在 `tbox/schema.ttl` 里，
 属于本体图本身——它会被装载、被 `export` 输出、被任何 RDF 工具读到，不是图外的配置文件。
-E119 校验它与磁盘一致。
+本体头校验保证它与磁盘一致。
 
 ## 架构层：概念描述「生产要素」，不描述业务领域
 
@@ -108,7 +109,7 @@ E119 校验它与磁盘一致。
 **真源里不写汇总边** —— 写进去等于把推导结论当事实。
 
 导出范围含架构层实例（团队、契约、表、工作负载、边界、流水线门禁），它们不经字典视图，
-由 `abox/` 合并原图直接并入。这是 E210–E212 能命中的前提：形状只对导出图生效，
+由 `abox/` 合并原图直接并入。这是架构资产归属、契约与放置形状能命中的前提：形状只对导出图生效，
 实例不进图，形状就只是装饰。
 
 ## 用法
@@ -116,11 +117,11 @@ E119 校验它与磁盘一致。
 ```bash
 python -m pip install -e ".[dev]"
 
-# 一致性检查（-w 指多仓工作区根；不给则跨仓判定输出 S001 明示跳过）
+# 一致性检查（-w 指多仓工作区根；不给则跨仓判定明示跳过）
 python -m checker check --contracts ../rcp-contracts -w ..
 python -m checker check --contracts ../rcp-contracts -w .. --json
 
-# 要求跨仓/跨源判定必须完整执行：有 S001/S004 时退出码 2，防"假绿灯"
+# 要求跨仓/跨源判定必须完整执行：有跳过说明时退出码 2，防"假绿灯"
 python -m checker check --contracts ../rcp-contracts -w .. --require-workspace
 
 # 架构熵基线对比：本体仓在 <ref> 处与当前的声明层结论差集（新增/消失的 error+warn）
@@ -141,6 +142,9 @@ python -m checker relations
 # 按 owner 生成 CODEOWNERS（让归属落到审批上）
 python -m checker owners --org your-org --out .github/CODEOWNERS
 
+# 从 policy 渲染诊断目录（生成物，勿手改）
+python -m checker docs --out DIAGNOSTICS.md
+
 # 渲染服务目录（生成物，勿手改）
 python -m checker render --out SERVICES.md
 
@@ -156,80 +160,29 @@ python -m pytest -q
 ```
 
 `--ontology` 默认就是本仓，在本仓里跑不必写。契约仓只在需要判「契约文件是否存在」
-时才需要，不给则输出 `S004` 说明跳过。
+时才需要，不给则输出跳过说明。
 
-## 检查项
+## 诊断与检查项
 
-两条轨：**SHACL（声明式）** 承担能表达为「值/关系约束」的检查；**Python（过程式）**
-承担 SHACL 表达不了的 —— 键存在性、唯一键、文件扫描、图连通性、红线元检查。
+**码 → 语义的唯一真源在 TTL**：E/W/S 诊断位于 `ontology/policy/diagnostics.ttl`，RL 红线位于
+`ontology/policy/redlines.ttl` 并同时作为诊断。码、语义键、label、严重级别、执行器和消息模板
+都不在 Python 或 README 人工维护。完整码表见生成的 [DIAGNOSTICS.md](DIAGNOSTICS.md)。
 
-### 结构与归属
+```bash
+python -m checker docs --out DIAGNOSTICS.md
+```
 
-| 编号 | 判据 | 承担 | 级别 |
-|---|---|---|---|
-| E001 | 服务缺必填字段（name/repo/kind/external/owner/capabilities，port 视 `requiresPort`） | Python + SHACL | error |
-| E002 | 服务名重复、repo 重复、端口冲突 | Python | error |
-| E105 | 依赖了未登记的服务 | SHACL | error |
-| E106 | 依赖了种类规则不允许的种类 | SHACL | error |
-| E107 | 工作区存在 `rcp-*` 目录但未登记（或反之，仅完整工作区判后者） | Python | error |
-| E201 | kind 未在 TBox 声明 | SHACL | error |
-| E202 | capability 未在 TBox 立名 | SHACL | error |
-| E210 | 架构资产（团队/契约/表/存储/工作负载/流水线/门禁/环境/命名空间/边界）缺 owner | SHACL | error |
-| E211 | 契约资产缺 `path` 或 `version`（无法与磁盘对表、无法判破坏性变更） | SHACL | error |
-| E212 | 工作负载未声明所属环境（`deployed_to`） | SHACL | error |
+两条执行轨：
 
-### 图与公理
+- **SHACL（声明式）** 承担能表达为「值/关系约束」的检查；shape 通过语义 IRI 关联诊断与消息。
+- **Python（过程式）** 承担键存在性、唯一键、文件扫描、图连通性与红线元检查。
 
-| 编号 | 判据 | 承担 | 级别 |
-|---|---|---|---|
-| E108 | 依赖成环（每张有边的分域图各判一次，消息标注图名） | Python | error |
-| E109 | 非入口节点入度为 0（命中 `expected.noDependents` 且未过期则静默） | Python | warn |
-| E110 | 从任何对外入口都不可达（命中 `expected.unreachable` 且未过期则静默） | Python | warn |
-| E111 | 能力的 owner 未在 services/libraries 登记 | Python | error |
-| E112 | 能力的 owner 并未声明持有该能力 | Python | error |
-| E113 | TBox 内部悬空：`allowsDependsOn` 引用未声明种类，或缺显式布尔属性 | SHACL | error |
-| E114 | 能力名不符合点分小写规范（如 `Iam_Auth`） | Python | error |
-| E115 | `expected` 预期状态声明不合法 | Python | error |
-| W306 | `expected` 声明与事实不符（过时声明应移除） | Python | warn |
+新增或修改诊断时先改 TTL，再让消费侧引用 `rcp:diagXxx` / `rcp:msgXxx` 语义 IRI。检查器启动时
+会校验引用、默认消息、重复码/语义键与死码/死消息；不允许从消息前缀反推码。CLI 仍输出稳定
+机器码，既有跨仓引用不需要改名。
 
-### 关系与公理
-
-| 编号 | 判据 | 承担 | 级别 |
-|---|---|---|---|
-| E116 | 登记里的边使用了未在 `tbox/relations.ttl` 声明的关系名 | Python | error |
-| E117 | 边的目标种类不符合该关系声明的 `targetKind` | Python | error |
-| E118 | 关系未声明所属图，或引用了未声明的图 | Python | error |
-| W307 | 关系标 `enforced` 但登记里零实例（判定空转） | Python | warn |
-| S002 | 关系层不可用，关系级判定未执行（明示跳过） | Python | info |
-
-### 本体头
-
-| 编号 | 判据 | 承担 | 级别 |
-|---|---|---|---|
-| E119 | 本体头与事实脱节：`tbox/schema.ttl` 未声明 `owl:Ontology`、`versionInfo` 与检查器版本漂移、缺 `versionIRI`、`hasPart` 指向不存在的文件，或层目录里有 `.ttl` 未登记 | Python | error |
-
-### 红线与元检查
-
-| 编号 | 判据 | 承担 | 级别 |
-|---|---|---|---|
-| E301 | 红线声明但无 `spec` 规格（纸面红线） | Python | error |
-| E302 | 红线的 `spec` 不合法（type 未知 / 缺必填字段 / 正则无法编译） | Python | error |
-| S001 | 跨仓检查未完整执行（只检出单仓），明示跳过 | Python | info |
-| S004 | 未指定契约仓，RL-006 的「契约文件是否存在」未执行 | Python | info |
-| RL-002 | 对外入口不是网关/前端，或网关未对外 | SHACL | error |
-| RL-004 | `rcp-ops/migrations` 之外出现 DDL | Python | error |
-| RL-005 | 业务服务引入了数据库驱动 | Python | error |
-| RL-006 | 服务未挂契约或契约文件不存在 | SHACL + Python | error |
-| RL-007 | 部署清单写死内部服务地址；命中例外降为 warn，例外过期转回 error | Python | error/warn |
-
-### 已裁剪的检查
-
-| 编号 | 原判据 | 移除原因 |
-|---|---|---|
-| W301 | capability 立名但无服务使用 | 真源唯一，立名即被引用 |
-| W303 | 种类未在术语表立名 | 术语与结构约束职责重叠，`tbox/kinds.ttl` 已唯一承载种类 |
-| W304 | 能力除 owner 外还有别的实现者 | 单 owner 契约模型下不存在多实现 |
-| E213 | ADR 必须带 `decision` 与 `decidedOn` | 4.0.0 删除无实例的 `Adr` 类；ADR 落地时随实例加回 |
+4.1 起不接受缺少诊断目录的旧本体；用 `--baseline` 对比 4.1 之前的声明时，同时用
+`--checker-ref` 指定历史检查器，避免用新目录规则去解释旧声明。
 
 ### 4.0.0 裁剪记录
 
@@ -247,9 +200,9 @@ python -m pytest -q
 
 ## 三条设计约定
 
-**1. 不可判就明说跳过，不假装通过。** 跨仓检查（RL-004/005/007、E107 的缺失方向）
-需要多仓同处一个工作区。单仓 CI 里输出 `S001`/`S004`
-说明哪些判定没有执行；`--require-workspace` 把它们升级为失败。这样"绿灯"的含义是确定的。
+**1. 不可判就明说跳过，不假装通过。** 跨仓的仓布局扫描与仓目录缺失方向检查
+需要多仓同处一个工作区。单仓 CI 会输出跳过说明；`--require-workspace` 把它们升级为失败。
+这样"绿灯"的含义是确定的。
 
 **2. 同一事实只能有一个值。** TTL 没有"重复键"这回事，所以功能属性的多值在装载期
 显式报错。失败要更早、更具体，而不是让"文件里写的"与"程序读到的"不一致。
